@@ -202,6 +202,7 @@ void CommandProcessor::WorkerThreadMain() {
     rex::FatalError("Unable to setup command processor internal state");
     return;
   }
+  REXGPU_INFO("[AC6-CP] worker context ready");
 
   while (worker_running_) {
     while (!pending_fns_.empty()) {
@@ -238,14 +239,33 @@ void CommandProcessor::WorkerThreadMain() {
     }
     assert_true(read_ptr_index_ != write_ptr_index);
 
+    static uint32_t diagnostic_batch_count = 0;
+    const uint32_t diagnostic_batch = ++diagnostic_batch_count;
+    const bool log_diagnostic_batch = diagnostic_batch <= 16;
+    if (log_diagnostic_batch) {
+      REXGPU_INFO(
+          "[AC6-CP] batch {} begin: read={} write={} ring={:08X} size={} "
+          "readback={:08X}",
+          diagnostic_batch, read_ptr_index_, write_ptr_index, primary_buffer_ptr_,
+          primary_buffer_size_, read_ptr_writeback_ptr_);
+    }
+
     // Execute. Note that we handle wraparound transparently.
     read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
+    if (log_diagnostic_batch) {
+      REXGPU_INFO("[AC6-CP] batch {} executed: read={}", diagnostic_batch,
+                  read_ptr_index_);
+    }
 
     // TODO(benvanik): use reader->Read_update_freq_ and only issue after moving
     //     that many indices.
     if (read_ptr_writeback_ptr_) {
       memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(read_ptr_writeback_ptr_),
                                        read_ptr_index_);
+      if (log_diagnostic_batch) {
+        REXGPU_INFO("[AC6-CP] batch {} readback stored: ptr={:08X} value={}",
+                    diagnostic_batch, read_ptr_writeback_ptr_, read_ptr_index_);
+      }
     }
 
     // FIXME: We're supposed to process the WAIT_UNTIL register at this point,
@@ -315,6 +335,8 @@ void CommandProcessor::InitializeRingBuffer(uint32_t ptr, uint32_t size_log2) {
   read_ptr_index_ = 0;
   primary_buffer_ptr_ = ptr;
   primary_buffer_size_ = uint32_t(1) << (size_log2 + 3);
+  REXGPU_INFO("[AC6-CP] ring initialized: ptr={:08X} size_log2={} size={}", ptr,
+              size_log2, primary_buffer_size_);
 }
 
 void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_size_log2) {
@@ -325,11 +347,21 @@ void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_s
   // block_size = RB_BLKSZ, log2 of number of quadwords read between updates of
   //              the read pointer.
   read_ptr_update_freq_ = uint32_t(1) << block_size_log2 >> 2;
+  REXGPU_INFO(
+      "[AC6-CP] readback enabled: ptr={:08X} block_size_log2={} frequency={}",
+      ptr, block_size_log2, read_ptr_update_freq_);
 }
 
 void CommandProcessor::UpdateWritePointer(uint32_t value) {
   write_ptr_index_ = value;
   write_ptr_index_event_->Set();
+  static std::atomic<uint32_t> diagnostic_update_count{0};
+  const uint32_t diagnostic_update =
+      diagnostic_update_count.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (diagnostic_update <= 16) {
+    REXGPU_INFO("[AC6-CP] write pointer update {}: value={}", diagnostic_update,
+                value);
+  }
 }
 
 uint32_t CommandProcessor::ReadRegisterValue(uint32_t index) const {
