@@ -194,7 +194,13 @@ int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADD
 
   sockaddr_in nfrom;
   socklen_t nfromlen = sizeof(sockaddr_in);
-  int ret = recvfrom(native_handle_, reinterpret_cast<char*>(buf), buf_len, flags,
+  int native_flags = static_cast<int>(flags);
+#if REX_PLATFORM_PS5
+  // AC6 uses recvfrom as a poll during startup. Enforce that per call because
+  // the PS5 descriptor may not retain the O_NONBLOCK state set at creation.
+  native_flags |= MSG_DONTWAIT;
+#endif
+  int ret = recvfrom(native_handle_, reinterpret_cast<char*>(buf), buf_len, native_flags,
                      (sockaddr*)&nfrom, &nfromlen);
   if (from) {
     from->sin_family = nfrom.sin_family;
