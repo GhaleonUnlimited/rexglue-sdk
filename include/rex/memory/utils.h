@@ -152,6 +152,12 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
                   size_t file_offset);
 bool UnmapFileView(FileMappingHandle handle, void* base_address, size_t length);
 
+#if REX_PLATFORM_PS5
+void* ReserveFileMappingRange(FileMappingHandle handle, size_t length);
+bool ReleaseFileMappingRange(FileMappingHandle handle, void* base_address,
+                             size_t length);
+#endif
+
 inline size_t hash_combine(size_t seed) {
   return seed;
 }
