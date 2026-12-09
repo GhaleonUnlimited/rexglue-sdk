@@ -242,8 +242,9 @@ target_include_directories(imgui PUBLIC
 target_compile_options(imgui PRIVATE -w)
 
 #=============================================================================
-# SDL3 - Cross-platform media layer
+# SDL3 - Cross-platform media layer (the PS5 title supplies native pad/audio)
 #=============================================================================
+if(NOT (PS5 OR PROSPERO))
 set(SDL_INSTALL ON CACHE BOOL "" FORCE)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -302,6 +303,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_subdirectory(sdl3)
+endif()
 
 #=============================================================================
 # DXC API headers (vendored from DirectXShaderCompiler, runtime-loaded)

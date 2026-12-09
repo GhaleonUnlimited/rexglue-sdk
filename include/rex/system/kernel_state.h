@@ -24,7 +24,12 @@
 #include <unordered_set>
 #include <vector>
 
+<<<<<<< ours
 #include <rex/filesystem/vfs.h>
+=======
+#include <native/functional.h>
+#include <native/filesystem/vfs.h>
+>>>>>>> theirs
 #include <rex/logging.h>
 #include <rex/system/achievement_manager.h>
 #include <rex/system/thread_state.h>

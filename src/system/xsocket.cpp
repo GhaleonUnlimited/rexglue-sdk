@@ -49,7 +49,13 @@ X_STATUS XSocket::Initialize(AddressFamily af, Type type, Protocol proto) {
 
   if (proto == Protocol::X_IPPROTO_VDP) {
     // VDP is a layer on top of UDP.
+<<<<<<< ours
     proto = Protocol::X_IPPROTO_UDP;
+=======
+    // Avoid the system IPPROTO_UDP macro expanding inside the qualified enum
+    // name on FreeBSD-derived PS5 headers.
+    proto = static_cast<Protocol>(17);
+>>>>>>> theirs
   }
 
   native_handle_ = socket(af, type, proto);

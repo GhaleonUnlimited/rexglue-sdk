@@ -106,9 +106,15 @@ if(REXGLUE_ENABLE_PERF_COUNTERS)
 endif()
 
 if(WIN32)
+<<<<<<< ours
     target_link_libraries(rexruntime PRIVATE ws2_32)
     target_link_libraries(rexruntime PUBLIC dxgi dxguid)
     target_compile_definitions(rexruntime PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+=======
+    target_link_libraries(rexsystem PRIVATE ws2_32)
+elseif(UNIX AND NOT PS5 AND NOT PROSPERO)
+    target_link_libraries(rexsystem PRIVATE dl)
+>>>>>>> theirs
 endif()
 
 if(REXGLUE_USE_D3D12)

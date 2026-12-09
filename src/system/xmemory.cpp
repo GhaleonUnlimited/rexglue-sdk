@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <utility>
 
@@ -20,6 +21,7 @@
 #include <fmt/format.h>
 
 #include <rex/assert.h>
+#include <rex/platform.h>
 #include <rex/chrono/clock.h>
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -148,6 +150,7 @@ bool Memory::Initialize() {
     return false;
   }
 
+<<<<<<< ours
 #if REX_PLATFORM_MAC
   // On macOS, reserve a contiguous host range first, then carve guest views
   // into it with MAP_SHARED|MAP_FIXED so all views share the same backing fd.
@@ -157,6 +160,13 @@ bool Memory::Initialize() {
     return false;
   }
   mapping_base_ = views_.all_views[0];
+=======
+#if REX_PLATFORM_PS5
+  if (MapViewsPs5()) {
+    REXSYS_ERROR("Unable to map the PS5 guest address space.");
+    return false;
+  }
+>>>>>>> theirs
 #else
   // Attempt to create our views. This may fail at the first address
   // we pick, so try a few times.
@@ -218,9 +228,21 @@ bool Memory::Initialize() {
 
   // Pre-commit the physical memory range so the GPU can access it
   // without page faults. Reference: xenia-canary 5f5be0668.
+#if REX_PLATFORM_PS5
+  if (!rex::memory::AllocFixed(heaps_.physical.TranslateRelative(0), heaps_.physical.heap_size(),
+                               rex::memory::AllocationType::kCommit,
+                               rex::memory::PageAccess::kReadWrite)) {
+    REXSYS_ERROR("Memory: physical pre-commit failed: errno {} ({})", errno,
+                 std::strerror(errno));
+  }
+  REXSYS_INFO("Memory: PS5 guest views at {} (host page {:X}, granularity {:X})",
+              static_cast<void*>(virtual_membase_), system_page_size_,
+              system_allocation_granularity_);
+#else
   rex::memory::AllocFixed(heaps_.physical.TranslateRelative(0), heaps_.physical.heap_size(),
                           rex::memory::AllocationType::kCommit,
                           rex::memory::PageAccess::kReadWrite);
+#endif
 
   // Install MMIO handler for physical address translation and MMIO ranges
   mmio_handler_ = runtime::MMIOHandler::Install(
@@ -312,6 +334,7 @@ static const struct {
         0x0000000100000000ull,
     },
 };
+<<<<<<< ours
 #if REX_PLATFORM_MAC
 int Memory::MapViewsMac() {
   assert_true(rex::countof(map_info) == rex::countof(views_.all_views));
@@ -357,6 +380,37 @@ int Memory::MapViewsMac() {
   return 0;
 }
 #endif  // REX_PLATFORM_MAC
+=======
+
+#if REX_PLATFORM_PS5
+int Memory::MapViewsPs5() {
+  const size_t total_size = static_cast<size_t>(
+      map_info[rex::countof(map_info) - 1].virtual_address_end + 1);
+  void* reserved =
+      rex::memory::ReserveFileMappingRange(mapping_, total_size);
+  if (!reserved) return 1;
+
+  mapping_base_ = static_cast<uint8_t*>(reserved);
+  const uint64_t granularity_mask =
+      ~uint64_t(system_allocation_granularity_ - 1);
+  for (size_t n = 0; n < rex::countof(map_info); ++n) {
+    const size_t length = static_cast<size_t>(
+        map_info[n].virtual_address_end - map_info[n].virtual_address_start + 1);
+    void* target = mapping_base_ + map_info[n].virtual_address_start;
+    views_.all_views[n] = static_cast<uint8_t*>(rex::memory::MapFileView(
+        mapping_, target, length, rex::memory::PageAccess::kReadWrite,
+        map_info[n].target_address & granularity_mask));
+    if (!views_.all_views[n]) {
+      UnmapViews();
+      rex::memory::ReleaseFileMappingRange(mapping_, reserved, total_size);
+      mapping_base_ = nullptr;
+      return 1;
+    }
+  }
+  return 0;
+}
+#endif
+>>>>>>> theirs
 
 int Memory::MapViews(uint8_t* mapping_base) {
   assert_true(rex::countof(map_info) == rex::countof(views_.all_views));
@@ -1351,7 +1405,14 @@ bool BaseHeap::AllocFixed(uint32_t base_address, uint32_t size, uint32_t alignme
         rex::memory::AllocFixed(TranslateRelative(start_page_number << page_size_shift_),
                                 page_count << page_size_shift_, alloc_type, ToPageAccess(protect));
     if (!result) {
+#if REX_PLATFORM_PS5
+      REXSYS_ERROR("BaseHeap::AllocFixed failed to alloc range from host: heap {:08X} pages {}-{} "
+                   "(page size {:X}) errno {} ({})",
+                   heap_base_, start_page_number, end_page_number, page_size_, errno,
+                   std::strerror(errno));
+#else
       REXSYS_ERROR("BaseHeap::AllocFixed failed to alloc range from host");
+#endif
       return false;
     }
   }
@@ -1514,7 +1575,14 @@ bool BaseHeap::AllocRange(uint32_t low_address, uint32_t high_address, uint32_t 
         rex::memory::AllocFixed(TranslateRelative(start_page_number << page_size_shift_),
                                 page_count << page_size_shift_, alloc_type, ToPageAccess(protect));
     if (!result) {
+#if REX_PLATFORM_PS5
+      REXSYS_ERROR("BaseHeap::Alloc failed to alloc range from host: heap {:08X} pages {}-{} "
+                   "(page size {:X}) errno {} ({})",
+                   heap_base_, start_page_number, end_page_number, page_size_, errno,
+                   std::strerror(errno));
+#else
       REXSYS_ERROR("BaseHeap::Alloc failed to alloc range from host");
+#endif
       return false;
     }
   }

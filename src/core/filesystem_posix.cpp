@@ -27,7 +27,11 @@
 #include <rex/assert.h>
 #include <rex/filesystem.h>
 #include <rex/logging.h>
+<<<<<<< ours
 #include <rex/platform/env.h>
+=======
+#include <rex/platform.h>
+>>>>>>> theirs
 #include <rex/string.h>
 
 #include <dirent.h>
@@ -35,6 +39,7 @@
 #include <libgen.h>
 #include <pwd.h>
 
+<<<<<<< ours
 // macOS off_t is 64-bit with no *64 large-file variants; Linux keeps the
 // explicit *64 forms for legacy 32-bit off_t distributions.
 #if defined(__APPLE__)
@@ -47,6 +52,13 @@ using rex_off64_t = off64_t;
 #define rex_fseeko64 fseeko64
 #define rex_ftello64 ftello64
 #define rex_ftruncate64 ftruncate64
+=======
+#if REX_PLATFORM_PS5
+#define fseeko64 fseeko
+#define ftello64 ftello
+#define ftruncate64 ftruncate
+using off64_t = off_t;
+>>>>>>> theirs
 #endif
 
 namespace rex {
@@ -70,6 +82,7 @@ std::filesystem::path to_path(const std::u16string_view source) {
 namespace filesystem {
 
 std::filesystem::path GetExecutablePath() {
+<<<<<<< ours
 #if defined(__APPLE__)
   // Darwin has no /proc; query the executable path via the dyld API. The first
   // call reports the required buffer size.
@@ -91,6 +104,10 @@ std::filesystem::path GetExecutablePath() {
   std::error_code ec;
   std::filesystem::path canonical_path = std::filesystem::weakly_canonical(executable_path, ec);
   return ec ? std::filesystem::path(executable_path) : canonical_path;
+=======
+#if REX_PLATFORM_PS5
+  return "/data/ac6";
+>>>>>>> theirs
 #else
   char buff[FILENAME_MAX] = "";
   readlink("/proc/self/exe", buff, FILENAME_MAX);

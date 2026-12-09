@@ -20,6 +20,7 @@
 #include <rex/memory/mapped_memory.h>
 #include <rex/platform.h>
 
+<<<<<<< ours
 // macOS off_t is 64-bit and provides no *64 large-file variants; the base
 // names already are the large-file interfaces. Linux still ships legacy 32-bit
 // off_t on some distributions, so keep the explicit *64 forms there.
@@ -33,6 +34,13 @@ using rex_stat64_t = struct stat64;
 using rex_off64_t = off64_t;
 #define rex_fstat64 fstat64
 #define rex_ftruncate64 ftruncate64
+=======
+#if REX_PLATFORM_PS5
+#define stat64 stat
+#define fstat64 fstat
+#define ftruncate64 ftruncate
+using off64_t = off_t;
+>>>>>>> theirs
 #endif
 
 namespace rex::memory {

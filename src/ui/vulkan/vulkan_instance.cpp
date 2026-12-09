@@ -27,6 +27,15 @@
 
 REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, true, "UI/Vulkan", "Log Vulkan debug messages");
 
+#if REX_PLATFORM_PS5
+// The statically linked driver's entry point. The driver is an ICD with no
+// loader in front of it, so the name is the ICD interface's, and every other
+// function comes from it. Weak: see VulkanInstance::Create.
+extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance,
+                                                                              const char* name)
+    __attribute__((weak));
+#endif
+
 namespace rex {
 namespace ui {
 namespace vulkan {
@@ -44,6 +53,7 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   Functions& ifn = vulkan_instance->functions_;
 
   bool functions_loaded = true;
+<<<<<<< ours
   bool loader_loaded = false;
 #if REX_PLATFORM_MAC
   const MacOSVulkanRuntimePaths macos_runtime_paths = DetectMacOSVulkanRuntimePaths();
@@ -77,6 +87,14 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
 #else
   loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
   if (!loader_loaded) {
+=======
+#if REX_PLATFORM_PS5
+  functions_loaded = &::vk_icdGetInstanceProcAddr != nullptr;
+  ifn.vkGetInstanceProcAddr = &::vk_icdGetInstanceProcAddr;
+  ifn.vkDestroyInstance = nullptr;
+#else
+  if (!vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader)) {
+>>>>>>> theirs
     REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
     return nullptr;
   }
@@ -87,6 +105,7 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   XE_VULKAN_LOAD_LOADER_FUNCTION(vkGetInstanceProcAddr);
   XE_VULKAN_LOAD_LOADER_FUNCTION(vkDestroyInstance);
 #undef XE_VULKAN_LOAD_LOADER_FUNCTION
+#endif
   if (!functions_loaded) {
     REXLOG_ERROR("Failed to get Vulkan loader function pointers");
     return nullptr;
@@ -140,6 +159,11 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   if (with_surface) {
     // #1.
     requested_extensions.emplace("VK_KHR_surface", &vulkan_instance->extensions_.ext_KHR_surface);
+#if REX_PLATFORM_PS5
+    // #3. The console has no window system; the driver presents to the
+    // display itself.
+    requested_extensions.emplace("VK_KHR_display", &vulkan_instance->extensions_.ext_KHR_display);
+#endif
 #ifdef VK_USE_PLATFORM_XCB_KHR
     // #6.
     requested_extensions.emplace("VK_KHR_xcb_surface",
@@ -383,6 +407,13 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
                  vk::to_string(vk::Result(instance_create_result)));
     return nullptr;
   }
+
+#if REX_PLATFORM_PS5
+  if (!ifn.vkDestroyInstance) {
+    ifn.vkDestroyInstance = PFN_vkDestroyInstance(
+        ifn.vkGetInstanceProcAddr(vulkan_instance->instance_, "vkDestroyInstance"));
+  }
+#endif
 
   // Load instance functions.
 

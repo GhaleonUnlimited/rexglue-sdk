@@ -35,6 +35,7 @@
 #include <rex/platform.h>
 #include <rex/string.h>
 
+<<<<<<< ours
 // macOS off_t is 64-bit with no *64 large-file variants; Linux keeps the
 // explicit *64 forms for legacy 32-bit off_t distributions.
 #if defined(__APPLE__)
@@ -43,6 +44,12 @@
 #else
 #define rex_mmap64 mmap64
 #define rex_ftruncate64 ftruncate64
+=======
+#if REX_PLATFORM_PS5
+#define rex_mmap64 mmap
+#else
+#define rex_mmap64 mmap64
+>>>>>>> theirs
 #endif
 
 #if REX_PLATFORM_ANDROID
@@ -57,12 +64,48 @@
 // #include "xenia/base/main_android.h"
 #endif
 
+#if REX_PLATFORM_PS5
+extern "C" {
+int32_t sceKernelAllocateDirectMemory(int64_t, int64_t, size_t, size_t, int,
+                                      int64_t*) __attribute__((weak));
+int32_t sceKernelReleaseDirectMemory(int64_t, size_t) __attribute__((weak));
+int32_t sceKernelMapDirectMemory(void**, size_t, int, int, int64_t, size_t)
+    __attribute__((weak));
+int64_t sceKernelGetDirectMemorySize(void) __attribute__((weak));
+int32_t sceKernelReserveVirtualRange(void**, size_t, int, size_t)
+    __attribute__((weak));
+int32_t sceKernelMunmap(void*, size_t) __attribute__((weak));
+}
+#endif
+
 namespace rex {
 namespace memory {
 
+<<<<<<< ours
 // Convert a filesystem path to a valid shm_open name (must start with /, no other slashes).
 // macOS enforces a 31-character total limit, so long names are folded from the full path rather
 // than only the filename. This keeps equal filenames in different directories distinct.
+=======
+#if REX_PLATFORM_PS5
+namespace {
+constexpr FileMappingHandle kDirectMemoryHandle = 0x44495243;
+constexpr int kDirectTypeCpu = 12;
+constexpr int kDirectMapFixed = 0x10;
+constexpr size_t kDirectUnit = 0x10000;
+constexpr size_t kDirectAlignment = 0x200000;
+int64_t g_direct_start = -1;
+size_t g_direct_length = 0;
+
+bool DirectMemoryAvailable() {
+  return &sceKernelAllocateDirectMemory && &sceKernelReleaseDirectMemory &&
+         &sceKernelMapDirectMemory && &sceKernelGetDirectMemorySize &&
+         &sceKernelReserveVirtualRange && &sceKernelMunmap;
+}
+}  // namespace
+#endif
+
+// Convert filesystem path to valid shm_open name (must start with /, no other slashes)
+>>>>>>> theirs
 static std::string MakeShmName(const std::filesystem::path& path) {
   std::string name = path.string();
   for (char& c : name) {
@@ -258,6 +301,7 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
       break;
   }
 
+<<<<<<< ours
     // On macOS, MAP_FIXED_NOREPLACE is unavailable. kCommit on a pre-reserved
     // range uses mprotect to avoid clobbering the existing reservation. Do not
     // widen sub-host-page requests here - higher-level guest heaps must reconcile
@@ -285,6 +329,52 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
     flags |= MAP_FIXED;
   }
 #elif defined(MAP_FIXED_NOREPLACE)
+=======
+#if REX_PLATFORM_PS5
+  // Every fixed address the runtime passes here lies inside the guest views
+  // that Memory::MapViewsPs5 has already mapped read/write from the shared
+  // backing (shared object or direct memory). Committing part of those views
+  // must only change protection, as the Linux EEXIST path below does. An
+  // anonymous MAP_FIXED mapping would silently replace the shared view, break
+  // the virtual/physical aliasing and consume the title's flexible memory;
+  // that is what made the first console boot stop in BaseHeap::Alloc.
+  //
+  // The host page is 16 KiB while several guest heaps use 4 KiB pages, and
+  // this SDK snapshot has no host-page reconciliation. So widen to whole host
+  // pages: an accessible request becomes read/write (plus execute when asked)
+  // so neighbouring guest pages never lose access, and a no-access request is
+  // honoured only when it starts on a host page and spans at least one (MMIO
+  // ranges such as 0x7FC80000/0xFFFF, the zero page); a smaller one is left
+  // accessible rather than revoking access from guest pages sharing its page.
+  if (base_address != nullptr) {
+    if (allocation_type == AllocationType::kReserve) {
+      return base_address;  // The view already holds the address range.
+    }
+    const uintptr_t host_page = static_cast<uintptr_t>(page_size());
+    const uintptr_t address = reinterpret_cast<uintptr_t>(base_address);
+    const uintptr_t begin = address & ~(host_page - 1);
+    const uintptr_t end = (address + length + host_page - 1) & ~(host_page - 1);
+    int prot = static_cast<int>(prot_requested);
+    if (begin != address || end != address + length) {
+      if (access == PageAccess::kNoAccess) {
+        if (begin != address || length < host_page) {
+          return base_address;
+        }
+      } else {
+        prot = PROT_READ | PROT_WRITE | (prot & PROT_EXEC);
+      }
+    }
+    if (mprotect(reinterpret_cast<void*>(begin), end - begin, prot) == 0) {
+      return base_address;
+    }
+    return nullptr;  // errno is left from mprotect for the caller's log.
+  }
+#endif
+
+  // Build flags - always use MAP_FIXED_NOREPLACE for fixed addresses
+  int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(MAP_FIXED_NOREPLACE) && !REX_PLATFORM_PS5
+>>>>>>> theirs
   if (base_address) {
     flags |= MAP_FIXED_NOREPLACE;
   }
@@ -473,6 +563,29 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
       return kFileMappingHandleInvalid;
   }
   oflag |= O_CREAT;
+#if REX_PLATFORM_PS5
+  (void)path;
+  int ret = shm_open(SHM_ANON, oflag, 0600);
+  if (ret >= 0) {
+    if (ftruncate(ret, static_cast<off_t>(length)) == 0) {
+      return static_cast<FileMappingHandle>(ret);
+    }
+    close(ret);
+  }
+  if (DirectMemoryAvailable() && g_direct_start < 0) {
+    const size_t direct_length = rex::round_up(length, kDirectAlignment);
+    int64_t start = -1;
+    const int32_t result = sceKernelAllocateDirectMemory(
+        0, sceKernelGetDirectMemorySize(), direct_length, kDirectAlignment,
+        kDirectTypeCpu, &start);
+    if (result == 0) {
+      g_direct_start = start;
+      g_direct_length = direct_length;
+      return kDirectMemoryHandle;
+    }
+  }
+  return kFileMappingHandleInvalid;
+#else
   auto full_path = MakeShmName(path);
   int ret = shm_open(full_path.c_str(), oflag, 0777);
   if (ret < 0) {
@@ -485,11 +598,28 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
   }
   return static_cast<FileMappingHandle>(ret);
 #endif
+#endif
 }
 
 void CloseFileMappingHandle(FileMappingHandle handle, const std::filesystem::path& path) {
+#if REX_PLATFORM_PS5
+  if (handle == kDirectMemoryHandle) {
+    (void)path;
+    if (g_direct_start >= 0) {
+      sceKernelReleaseDirectMemory(g_direct_start, g_direct_length);
+      g_direct_start = -1;
+      g_direct_length = 0;
+    }
+    return;
+  }
+#endif
   close(static_cast<int>(handle));
+<<<<<<< ours
 #if !REX_PLATFORM_ANDROID
+=======
+#if !REX_PLATFORM_ANDROID && !REX_PLATFORM_PS5
+  // Already unlinked at creation; harmless if it is somehow still named.
+>>>>>>> theirs
   auto full_path = MakeShmName(path);
   shm_unlink(full_path.c_str());
 #endif
@@ -513,8 +643,29 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
   }
 
   uint32_t prot = ToPosixProtectFlags(access);
+<<<<<<< ours
   void* result = rex_mmap64(base_address, length, prot, flags, static_cast<int>(handle),
                             static_cast<off_t>(file_offset));
+=======
+#if REX_PLATFORM_PS5
+  if (handle == kDirectMemoryHandle) {
+    if (g_direct_start < 0 || file_offset + length > g_direct_length) {
+      return nullptr;
+    }
+    void* address = base_address;
+    const int32_t result = sceKernelMapDirectMemory(
+        &address, length, static_cast<int>(prot),
+        base_address ? kDirectMapFixed : 0,
+        g_direct_start + static_cast<int64_t>(file_offset), page);
+    if (result != 0 || (base_address && address != base_address)) {
+      return nullptr;
+    }
+    return address;
+  }
+#endif
+  void* result = rex_mmap64(base_address, length, prot, flags, static_cast<int>(handle),
+                        static_cast<off_t>(file_offset));
+>>>>>>> theirs
   if (result == MAP_FAILED) {
     return nullptr;
   }
@@ -529,8 +680,36 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
 }
 
 bool UnmapFileView(FileMappingHandle handle, void* base_address, size_t length) {
+#if REX_PLATFORM_PS5
+  if (handle == kDirectMemoryHandle) {
+    return sceKernelMunmap(base_address, length) == 0;
+  }
+#endif
   return munmap(base_address, length) == 0;
 }
+
+#if REX_PLATFORM_PS5
+void* ReserveFileMappingRange(FileMappingHandle handle, size_t length) {
+  if (handle == kDirectMemoryHandle) {
+    void* address = nullptr;
+    if (sceKernelReserveVirtualRange(&address, length, 0, kDirectUnit) != 0) {
+      return nullptr;
+    }
+    return address;
+  }
+  void* result =
+      mmap(nullptr, length, PROT_NONE, MAP_SHARED, static_cast<int>(handle), 0);
+  return result == MAP_FAILED ? nullptr : result;
+}
+
+bool ReleaseFileMappingRange(FileMappingHandle handle, void* base_address,
+                             size_t length) {
+  if (handle == kDirectMemoryHandle) {
+    return sceKernelMunmap(base_address, length) == 0;
+  }
+  return munmap(base_address, length) == 0;
+}
+#endif
 
 }  // namespace memory
 }  // namespace rex

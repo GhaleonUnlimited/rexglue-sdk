@@ -9,7 +9,7 @@
 #include <rex/platform.h>
 #include <rex/thread.h>
 
-static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
+static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_PS5, "This file is POSIX-only");
 
 #include <signal.h>
 
@@ -24,13 +24,21 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
 
 #include <pthread.h>
 #include <semaphore.h>
+<<<<<<< ours
 
 #if defined(__APPLE__)
 #include <cstdio>
 
 #include <fcntl.h>
 #endif
+=======
+#if REX_PLATFORM_LINUX
+#include <sys/eventfd.h>
+>>>>>>> theirs
 #include <sys/syscall.h>
+#elif REX_PLATFORM_PS5
+#include <pthread_np.h>
+#endif
 #include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -176,8 +184,13 @@ void EnableAffinityConfiguration() {}
 // uint64_t ticks() { return mach_absolute_time(); }
 
 uint32_t current_thread_system_id() {
+<<<<<<< ours
 #if defined(__APPLE__)
   return static_cast<uint32_t>(pthread_mach_thread_np(pthread_self()));
+=======
+#if REX_PLATFORM_PS5
+  return static_cast<uint32_t>(pthread_getthreadid_np());
+>>>>>>> theirs
 #else
   return static_cast<uint32_t>(syscall(SYS_gettid));
 #endif
@@ -621,6 +634,96 @@ struct ThreadStartData {
   Thread* thread_obj;
 };
 
+#if REX_PLATFORM_PS5
+}  // namespace rex::thread
+
+#include <chrono>
+#include <mutex>
+#include <vector>
+
+// Weak: a build whose kernel library does not export them (a payload) links
+// and keeps the default stacks.
+extern "C" {
+int32_t sceKernelAllocateDirectMemory(int64_t search_start, int64_t search_end, size_t length,
+                                      size_t alignment, int memory_type, int64_t* physical_start)
+    __attribute__((weak));
+int32_t sceKernelMapDirectMemory(void** address, size_t length, int protection, int flags,
+                                 int64_t direct_start, size_t alignment) __attribute__((weak));
+int64_t sceKernelGetDirectMemorySize(void) __attribute__((weak));
+int32_t sceKernelReserveVirtualRange(void** address, size_t length, int flags, size_t alignment)
+    __attribute__((weak));
+}
+
+namespace rex::thread {
+
+// Thread stacks from direct memory.
+//
+// In an installed title a stack that pthread allocates comes out of the
+// title's flexible memory, 448 MiB in all on firmware 13.42. Guest threads ask
+// for 16 MiB each, so a game's couple of dozen threads exhaust it and
+// pthread_create fails (seen as "CreateThread failed" C0000017). Direct memory
+// is 12 GiB. A stack is one direct allocation mapped above a reserved,
+// inaccessible guard range.
+//
+// Stacks are reused rather than released: there is no point at which the
+// thread that ran on one is known to have left it for good, so a stack goes
+// back to the pool when its thread object is destroyed after finishing, and is
+// handed out again only once it has been retired for a while.
+struct DirectStack {
+  void* base = nullptr;
+  size_t size = 0;
+  std::chrono::steady_clock::time_point retired;
+};
+
+inline std::mutex g_direct_stack_mutex;
+inline std::vector<DirectStack> g_direct_stack_pool;
+
+inline bool AcquireDirectStack(size_t size, DirectStack& out) {
+  if (!&sceKernelAllocateDirectMemory || !&sceKernelMapDirectMemory ||
+      !&sceKernelGetDirectMemorySize || !&sceKernelReserveVirtualRange) {
+    return false;
+  }
+  constexpr size_t kUnit = 0x10000;
+  size = (size + kUnit - 1) & ~(kUnit - 1);
+  {
+    std::lock_guard<std::mutex> lock(g_direct_stack_mutex);
+    const auto now = std::chrono::steady_clock::now();
+    for (auto it = g_direct_stack_pool.begin(); it != g_direct_stack_pool.end(); ++it) {
+      if (it->size == size && now - it->retired > std::chrono::seconds(2)) {
+        out = *it;
+        g_direct_stack_pool.erase(it);
+        return true;
+      }
+    }
+  }
+  void* reserved = nullptr;
+  if (sceKernelReserveVirtualRange(&reserved, size + kUnit, 0, kUnit) != 0 || !reserved) {
+    return false;
+  }
+  int64_t start = -1;
+  if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), size, kUnit, 12, &start) !=
+      0) {
+    return false;
+  }
+  void* base = static_cast<uint8_t*>(reserved) + kUnit;
+  void* mapped = base;
+  if (sceKernelMapDirectMemory(&mapped, size, 3 /* read, write */, 0x10 /* fixed */, start,
+                               kUnit) != 0 ||
+      mapped != base) {
+    return false;
+  }
+  out.base = base;
+  out.size = size;
+  return true;
+}
+
+inline void RetireDirectStack(DirectStack stack) {
+  stack.retired = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lock(g_direct_stack_mutex);
+  g_direct_stack_pool.push_back(stack);
+}
+#endif  // REX_PLATFORM_PS5
+
 template <>
 class PosixCondition<Thread> : public PosixConditionBase {
   enum class State {
@@ -651,6 +754,14 @@ class PosixCondition<Thread> : public PosixConditionBase {
     pthread_attr_t attr;
     if (pthread_attr_init(&attr) != 0)
       return false;
+#if REX_PLATFORM_PS5
+    if (AcquireDirectStack(params.stack_size, direct_stack_)) {
+      if (pthread_attr_setstack(&attr, direct_stack_.base, direct_stack_.size) != 0) {
+        pthread_attr_destroy(&attr);
+        return false;
+      }
+    } else
+#endif
     if (pthread_attr_setstacksize(&attr, params.stack_size) != 0) {
       pthread_attr_destroy(&attr);
       return false;
@@ -697,6 +808,11 @@ class PosixCondition<Thread> : public PosixConditionBase {
     // Match Canary/Edge behavior.
     // Force-cancel/join from the condition destructor can self-join/crash
     // depending on shutdown ordering, so threads must be stopped explicitly.
+#if REX_PLATFORM_PS5
+    if (direct_stack_.base && state_ == State::kFinished) {
+      RetireDirectStack(direct_stack_);
+    }
+#endif
   }
 
   bool Signal() override { return true; }
@@ -718,6 +834,8 @@ class PosixCondition<Thread> : public PosixConditionBase {
         std::lock_guard<std::mutex> lock(android_pre_api_26_name_mutex_);
         rex::string::copy_truncating(result.data(), android_pre_api_26_name_, result.size());
       }
+#elif REX_PLATFORM_PS5
+      pthread_get_name_np(thread_, result.data(), result.size() - 1);
 #else
       if (pthread_getname_np(thread_, result.data(), result.size() - 1) != 0) {
         assert_always();
@@ -731,11 +849,16 @@ class PosixCondition<Thread> : public PosixConditionBase {
     WaitStarted();
     std::unique_lock<std::mutex> lock(state_mutex_);
     if (state_ != State::kUninitialized && state_ != State::kFinished) {
+<<<<<<< ours
 #if defined(__APPLE__)
       // macOS pthread_setname_np() only names the calling thread.
       if (pthread_equal(thread_, pthread_self())) {
         pthread_setname_np(std::string(name).c_str());
       }
+=======
+#if REX_PLATFORM_PS5
+      pthread_set_name_np(thread_, std::string(name).c_str());
+>>>>>>> theirs
 #else
       pthread_setname_np(thread_, std::string(name).c_str());
 #endif
@@ -756,6 +879,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
   }
 #endif
 
+<<<<<<< ours
 #if defined(__APPLE__)
   uint32_t system_id() const { return static_cast<uint32_t>(pthread_mach_thread_np(thread_)); }
 #else
@@ -772,14 +896,29 @@ class PosixCondition<Thread> : public PosixConditionBase {
       return std::numeric_limits<uint64_t>::max();
     }
     return (uint64_t(1) << cpu_count) - 1;
+=======
+  uint32_t system_id() const {
+#if REX_PLATFORM_PS5
+    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thread_));
+#else
+    return static_cast<uint32_t>(thread_);
+#endif
+  }
+
+  uint64_t affinity_mask() {
+    WaitStarted();
+#if REX_PLATFORM_PS5
+    cpuset_t cpu_set;
+>>>>>>> theirs
 #else
     cpu_set_t cpu_set;
+#endif
 #if REX_PLATFORM_ANDROID
     if (sched_getaffinity(pthread_gettid_np(thread_), sizeof(cpu_set_t), &cpu_set) != 0) {
       assert_always();
     }
 #else
-    if (pthread_getaffinity_np(thread_, sizeof(cpu_set_t), &cpu_set) != 0) {
+    if (pthread_getaffinity_np(thread_, sizeof(cpu_set), &cpu_set) != 0) {
       assert_always();
     }
 #endif
@@ -795,12 +934,18 @@ class PosixCondition<Thread> : public PosixConditionBase {
 
   void set_affinity_mask(uint64_t mask) {
     WaitStarted();
+<<<<<<< ours
 #if defined(__APPLE__)
     // macOS doesn't expose Linux-style pthread affinity masks; keep this a
     // no-op so higher layers can build and run.
     (void)mask;
+=======
+#if REX_PLATFORM_PS5
+    cpuset_t cpu_set;
+>>>>>>> theirs
 #else
     cpu_set_t cpu_set;
+#endif
     CPU_ZERO(&cpu_set);
     for (auto i = 0u; i < 64; i++) {
       if (mask & (1ULL << i)) {
@@ -812,7 +957,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
       assert_always();
     }
 #else
-    if (pthread_setaffinity_np(thread_, sizeof(cpu_set_t), &cpu_set) != 0) {
+    if (pthread_setaffinity_np(thread_, sizeof(cpu_set), &cpu_set) != 0) {
       assert_always();
     }
 #endif
@@ -878,6 +1023,8 @@ class PosixCondition<Thread> : public PosixConditionBase {
 #if REX_PLATFORM_ANDROID
     int result = sigqueue(pthread_gettid_np(thread_),
                           GetSystemSignal(SignalType::kThreadUserCallback), value);
+#elif REX_PLATFORM_PS5
+    int result = pthread_kill(thread_, GetSystemSignal(SignalType::kThreadUserCallback));
 #else
     int result = pthread_sigqueue(thread_, GetSystemSignal(SignalType::kThreadUserCallback), value);
 #endif
@@ -1043,6 +1190,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
   mutable std::condition_variable state_signal_;
   std::deque<std::function<void()>> user_callbacks_;
   std::atomic<bool> has_pending_user_callbacks_{false};
+#if REX_PLATFORM_PS5
+  DirectStack direct_stack_{};
+#endif
 #if REX_PLATFORM_ANDROID
   // Name accessible via name() on Android before API 26 which added
   // pthread_getname_np.
@@ -1509,8 +1659,13 @@ void Thread::Exit(int exit_code) {
 }
 
 void set_current_thread_name(const std::string_view name) {
+<<<<<<< ours
 #if defined(__APPLE__)
   pthread_setname_np(std::string(name).c_str());
+=======
+#if REX_PLATFORM_PS5
+  pthread_set_name_np(pthread_self(), std::string(name).c_str());
+>>>>>>> theirs
 #else
   pthread_setname_np(pthread_self(), std::string(name).c_str());
 #endif

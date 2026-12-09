@@ -158,6 +158,9 @@ if(WIN32)
         message(FATAL_ERROR "Unsupported Windows architecture: ${REX_TARGET_PROCESSOR}")
     endif()
     add_compile_definitions(REX_PLATFORM_WINDOWS=1)
+elseif(PS5 OR PROSPERO)
+    set(REX_PLATFORM "ps5-amd64")
+    add_compile_definitions(REX_PLATFORM_PS5=1)
 elseif(UNIX AND NOT APPLE)
     if(REX_TARGET_PROCESSOR MATCHES "AMD64|x86_64")
         set(REX_PLATFORM "linux-amd64")
@@ -288,7 +291,11 @@ message(STATUS "===========================================")
 # SDK install/export rules (skipped when consumed as a subdirectory)
 if(PROJECT_IS_TOP_LEVEL)
     include(cmake/rexglue_devenv.cmake)
-    include(cmake/rexglue_install.cmake)
+    # The install/export rules package the SDK for desktop consumers. A PS5
+    # build links everything statically into one title and is not installed.
+    if(NOT PS5 AND NOT PROSPERO)
+        include(cmake/rexglue_install.cmake)
+    endif()
 else()
     # When consumed via add_subdirectory(), provide the same interface as find_package().
     # This sets REXGLUE_SHARE_DIR and makes rexglue_configure_target() available.
