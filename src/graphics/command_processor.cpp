@@ -255,6 +255,13 @@ void CommandProcessor::WorkerThreadMain() {
     if (log_diagnostic_batch) {
       REXGPU_INFO("[AC6-CP] batch {} executed: read={}", diagnostic_batch,
                   read_ptr_index_);
+      if (read_ptr_writeback_ptr_ >= 0x3C) {
+        const uint32_t completion_ptr = read_ptr_writeback_ptr_ - 0x3C;
+        const uint32_t completion_value = memory::load_and_swap<uint32_t>(
+            memory_->TranslatePhysical(completion_ptr));
+        REXGPU_INFO("[AC6-CP] batch {} completion: ptr={:08X} value={}",
+                    diagnostic_batch, completion_ptr, completion_value);
+      }
     }
 
     // TODO(benvanik): use reader->Read_update_freq_ and only issue after moving
@@ -1003,6 +1010,13 @@ bool CommandProcessor::ExecutePacketType3_INDIRECT_BUFFER(memory::RingBuffer* re
   uint32_t list_length = reader->ReadAndSwap<uint32_t>();
   assert_zero(list_length & ~0xFFFFF);
   list_length &= 0xFFFFF;
+  static std::atomic<uint32_t> diagnostic_indirect_count{0};
+  const uint32_t diagnostic_indirect =
+      diagnostic_indirect_count.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (diagnostic_indirect <= 16) {
+    REXGPU_INFO("[AC6-PACKET] indirect {}: ptr={:08X} dwords={}",
+                diagnostic_indirect, GpuToCpu(list_ptr), list_length);
+  }
   ExecuteIndirectBuffer(GpuToCpu(list_ptr), list_length);
   return true;
 }
