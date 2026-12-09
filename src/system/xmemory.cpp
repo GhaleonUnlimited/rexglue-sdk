@@ -407,6 +407,37 @@ int Memory::MapViewsPs5() {
       return 1;
     }
   }
+
+  // On PS5, accepting two mappings is not sufficient evidence that they
+  // alias. SHM_ANON may create independent storage for equal file offsets.
+  // Exercise the raw physical view and its 0xE... alias in both directions
+  // before any guest heap allocation can use these bytes.
+  volatile uint32_t* physical_test = reinterpret_cast<volatile uint32_t*>(
+      mapping_base_ + 0x100000000ull + 0x1000);
+  volatile uint32_t* virtual_test = reinterpret_cast<volatile uint32_t*>(
+      mapping_base_ + 0xE0000000ull + 0x1000);
+  const uint32_t physical_before = *physical_test;
+  const uint32_t virtual_before = *virtual_test;
+  *physical_test = 0xA6C60001u;
+  const uint32_t virtual_from_physical = *virtual_test;
+  *virtual_test = 0xA6C60002u;
+  const uint32_t physical_from_virtual = *physical_test;
+  const bool aliases = virtual_from_physical == 0xA6C60001u &&
+                       physical_from_virtual == 0xA6C60002u;
+  if (aliases) {
+    *physical_test = physical_before;
+    REXSYS_INFO("Memory: PS5 physical aliases verified in both directions");
+  } else {
+    *physical_test = physical_before;
+    *virtual_test = virtual_before;
+    REXSYS_ERROR(
+        "Memory: PS5 physical alias test failed: virtual={:08X} physical={:08X}",
+        virtual_from_physical, physical_from_virtual);
+    UnmapViews();
+    rex::memory::ReleaseFileMappingRange(mapping_, reserved, total_size);
+    mapping_base_ = nullptr;
+    return 1;
+  }
   return 0;
 }
 #endif

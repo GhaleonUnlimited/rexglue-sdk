@@ -565,13 +565,6 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
   oflag |= O_CREAT;
 #if REX_PLATFORM_PS5
   (void)path;
-  int ret = shm_open(SHM_ANON, oflag, 0600);
-  if (ret >= 0) {
-    if (ftruncate(ret, static_cast<off_t>(length)) == 0) {
-      return static_cast<FileMappingHandle>(ret);
-    }
-    close(ret);
-  }
   if (DirectMemoryAvailable() && g_direct_start < 0) {
     const size_t direct_length = rex::round_up(length, kDirectAlignment);
     int64_t start = -1;
@@ -581,8 +574,23 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
     if (result == 0) {
       g_direct_start = start;
       g_direct_length = direct_length;
+      REXSYS_INFO(
+          "PS5 guest mapping uses direct memory: size=0x{:X} offset=0x{:X}",
+          direct_length, static_cast<uint64_t>(start));
       return kDirectMemoryHandle;
     }
+    REXSYS_WARN(
+        "PS5 direct guest mapping allocation failed: size=0x{:X} result=0x{:08X}; "
+        "trying SHM_ANON",
+        direct_length, static_cast<uint32_t>(result));
+  }
+  int ret = shm_open(SHM_ANON, oflag, 0600);
+  if (ret >= 0) {
+    if (ftruncate(ret, static_cast<off_t>(length)) == 0) {
+      REXSYS_WARN("PS5 guest mapping fell back to SHM_ANON: size=0x{:X}", length);
+      return static_cast<FileMappingHandle>(ret);
+    }
+    close(ret);
   }
   return kFileMappingHandleInvalid;
 #else
