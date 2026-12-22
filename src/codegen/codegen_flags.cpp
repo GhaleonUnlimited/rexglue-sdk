@@ -42,6 +42,16 @@ REXCVAR_DEFINE_UINT32(max_vtable_iterations, 100, "Codegen",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly)
     .range(1, 100000);
 
+REXCVAR_DEFINE_BOOL(data_pointer_skip_interior, true, "Codegen",
+                    "Ignore code pointers in data that land inside an already discovered "
+                    "function (MSVC C++ EH IP-to-state maps point mid-function)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+REXCVAR_DEFINE_BOOL(code_pointer_scan, true, "Codegen",
+                    "Register code addresses built with lis + addi/ori as functions "
+                    "(callbacks only reached through indirect calls)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 REXCVAR_DEFINE_UINT32(max_resolve_iterations, 100, "Codegen",
                       "Max iterations for call target resolution")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly)

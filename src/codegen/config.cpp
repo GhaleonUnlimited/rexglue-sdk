@@ -198,6 +198,7 @@ void ApplyToml(const toml::table& toml, RecompilerConfig& cfg, const std::string
       fcfg.name = (*table)["name"].value_or(std::string{});
       fcfg.parent = (*table)["parent"].value_or(0u);
       fcfg.shareRegisters = (*table)["share_registers"].value_or(false);
+      fcfg.noReturn = (*table)["noreturn"].value_or(false);
 
       if (fcfg.size && fcfg.end) {
         REXCODEGEN_ERROR("Function 0x{:08X}: cannot specify both 'size' and 'end'", address);
@@ -455,9 +456,12 @@ namespace {
 bool FinalizeConfig(RecompilerConfig& cfg) {
   if (!cfg.functions.empty()) {
     size_t chunks_count = 0;
+    cfg.noReturnFunctions.clear();
     for (const auto& [addr, fc] : cfg.functions) {
       if (fc.isChunk())
         chunks_count++;
+      if (fc.noReturn)
+        cfg.noReturnFunctions.insert(addr);
     }
     REXCODEGEN_TRACE("Loaded {} function configs ({} standalone, {} chunks)", cfg.functions.size(),
                      cfg.functions.size() - chunks_count, chunks_count);

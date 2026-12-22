@@ -13,6 +13,7 @@
 #include "decoded_binary.h"
 #include <rex/codegen/function_scanner.h>
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <unordered_set>
@@ -96,7 +97,7 @@ void discoverFunction(CodegenContext& ctx, uint32_t funcAddr,
 
   // Pass pdataSize so forward branches within function extent are correctly identified
   auto result = discoverBlocks(decoded, funcAddr, *region, knownFunctions, pdataSize,
-                               &ctx.Config().switchTables);
+                               &ctx.Config().switchTables, &ctx.Config().noReturnFunctions);
 
   if (result.blocks.empty()) {
     REXCODEGEN_WARN("Analyze: no blocks found for function 0x{:08X}", funcAddr);
@@ -268,141 +269,171 @@ void discoverAllFunctions(CodegenContext& ctx) {
 }
 
 //=============================================================================
-// Function Pointer Scan: find lis/addi pairs loading code addresses
-// TODO(tomc): THIS IS WIP AND PROB A BAD IDEA LOL LETS SEE
+// Pointer scans: functions only ever reached through a pointer
 //=============================================================================
-void functionPointerScan(CodegenContext& ctx) {
-  if (!ctx.hasDecoded()) {
-    REXCODEGEN_WARN("functionPointerScan: DecodedBinary not initialized, skipping");
-    return;
+
+/// Discover pending functions until no new ones appear.
+void discoverUntilStable(CodegenContext& ctx) {
+  const size_t maxIterations = REXCVAR_GET(max_vtable_iterations);
+  for (size_t iteration = 0; iteration < maxIterations; iteration++) {
+    auto knownFunctions = buildKnownFunctions(ctx.graph);
+    if (discoverPendingFunctions(ctx, knownFunctions) == 0)
+      break;
+  }
+}
+
+/// A code address that may start a function: aligned, in a code region,
+/// not an import thunk, not already a function, and not a null/invalid word.
+bool isCandidateEntry(CodegenContext& ctx, uint32_t value) {
+  if (value == 0 || (value & 0x3) != 0)
+    return false;
+  auto& decoded = ctx.decoded();
+  if (!decoded.regionContaining(value))
+    return false;
+  if (ctx.binary().isInImportExportRange(value))
+    return false;
+  if (ctx.graph.isEntryPoint(value))
+    return false;
+  auto* insn = decoded.get(value);
+  return insn && !isInvalid(*insn);
+}
+
+/// Code addresses stored in data sections: vtables the RTTI scanner missed,
+/// callback tables, thread entry tables.
+///
+/// MSVC C++ EH tables (IP-to-state maps, unwind maps) also hold code
+/// addresses, but those point into the middle of functions. With
+/// data_pointer_skip_interior, an address inside a known function's extent
+/// (its blocks, or its PDATA range for code only EH reaches) is skipped.
+void dataPointerScan(CodegenContext& ctx) {
+  auto& graph = ctx.graph;
+  const bool skipInterior = REXCVAR_GET(data_pointer_skip_interior);
+
+  size_t found = 0;
+  size_t interior = 0;
+  for (const auto& sec : ctx.binary().sections()) {
+    if (sec.executable || !sec.data)
+      continue;
+    for (size_t offset = 0; offset + 4 <= sec.size; offset += 4) {
+      uint32_t value = load_and_swap<uint32_t>(sec.data + offset);
+      if (!isCandidateEntry(ctx, value))
+        continue;
+      if (skipInterior && graph.getFunctionContaining(value)) {
+        interior++;
+        continue;
+      }
+      graph.addFunction(value, 4, FunctionAuthority::VTABLE, true);
+      found++;
+    }
   }
 
+  REXCODEGEN_INFO("dataPointerScan: {} new functions ({} interior addresses skipped)", found,
+                  interior);
+  if (found > 0)
+    discoverUntilStable(ctx);
+}
+
+/// Code addresses built in registers with lis + addi/ori: callbacks the game
+/// registers at runtime and only ever calls indirectly.
+///
+/// A lis only pairs with an addi/ori on the same straight-line path, so the
+/// tracked values are dropped at every terminator, the volatile registers at
+/// every call, and a register as soon as an addi/ori overwrites it with
+/// something else. A result inside a known function, or between the same two
+/// function entries as the instruction building it, is a local label (jump
+/// table base, catch continuation), not an entry.
+void codePointerScan(CodegenContext& ctx) {
   auto& graph = ctx.graph;
   auto& decoded = ctx.decoded();
-  const auto& codeRegions = decoded.codeRegions();
 
-  if (codeRegions.empty()) {
-    REXCODEGEN_WARN("functionPointerScan: no code regions, skipping");
-    return;
-  }
+  std::vector<uint32_t> entries;
+  entries.reserve(graph.functionCount());
+  for (const auto& [addr, node] : graph.functions())
+    entries.push_back(addr);
+  std::sort(entries.begin(), entries.end());
+  auto entryAtOrBelow = [&](uint32_t addr) -> uint32_t {
+    auto it = std::upper_bound(entries.begin(), entries.end(), addr);
+    return it == entries.begin() ? 0 : *std::prev(it);
+  };
+  auto isLocalLabel = [&](uint32_t target, uint32_t site) {
+    return graph.getFunctionContaining(target) != nullptr ||
+           entryAtOrBelow(target) == entryAtOrBelow(site);
+  };
 
-  // Build set of existing functions to avoid duplicates
-  std::unordered_set<uint32_t> existingFunctions;
-  for (const auto& [addr, node] : graph.functions()) {
-    existingFunctions.insert(addr);
-  }
+  std::array<uint32_t, 32> hi{};
+  std::bitset<32> known;
 
-  // Track lis values: register -> (high_value, lis_address)
-  // We scan linearly and track the most recent lis for each register
-  // PPC has exactly 32 GPRs, so a fixed-size array is more efficient than a map
-  std::array<std::pair<uint32_t, uint32_t>, 32> lisValues{};
-  std::bitset<32> lisValid;
+  size_t found = 0;
+  auto consider = [&](uint32_t target, uint32_t site) {
+    if (!isCandidateEntry(ctx, target) || isLocalLabel(target, site))
+      return;
+    graph.addFunction(target, 4, FunctionAuthority::DISCOVERED, true);
+    found++;
+  };
 
-  size_t foundCount = 0;
-
-  for (const auto& region : codeRegions) {
-    lisValid.reset();  // Reset tracking at region boundaries
-
+  for (const auto& region : decoded.codeRegions()) {
+    known.reset();
     for (uint32_t addr = region.start; addr < region.end; addr += 4) {
       auto* insn = decoded.get(addr);
       if (!insn)
         continue;
 
-      // Track lis rD, IMM
-      if (isLis(*insn)) {
-        uint8_t rd = static_cast<uint8_t>(insn->D.RT);
-        uint32_t hi = static_cast<uint32_t>(static_cast<int16_t>(insn->D.d)) << 16;
-        lisValues[rd] = {hi, addr};
-        lisValid.set(rd);
+      if (isTerminator(*insn)) {
+        known.reset();
+        continue;
+      }
+      if (isCall(*insn)) {
+        known.reset(0);
+        for (int r = 3; r <= 12; ++r)
+          known.reset(r);
         continue;
       }
 
-      // Check for addi rD, rA, IMM where rA was set by lis
-      if (insn->opcode == rex::codegen::ppc::Opcode::addi) {
-        uint8_t ra = static_cast<uint8_t>(insn->D.RA);
-        if (ra == 0)
-          continue;  // li pseudo-op, not addi
-
-        if (!lisValid.test(ra))
-          continue;
-
-        uint32_t hi = lisValues[ra].first;
-        int16_t lo = static_cast<int16_t>(insn->D.d);
-        uint32_t fullAddr = hi + lo;  // Sign-extended add
-
-        // PPC instructions are 4-byte aligned
-        if (fullAddr & 0x3)
-          continue;
-
-        // Check if this address is in a code region
-        const CodeRegion* targetRegion = decoded.regionContaining(fullAddr);
-        if (!targetRegion)
-          continue;
-
-        // Skip if already a known function
-        if (existingFunctions.contains(fullAddr))
-          continue;
-
-        // Skip if it's an internal address (within same function's likely range)
-        // Heuristic: if target is very close to current address, probably internal label
-        int32_t distance = static_cast<int32_t>(fullAddr) - static_cast<int32_t>(addr);
-        if (distance > -0x1000 && distance < 0x1000) {
-          // Could be local label, skip for now
-          continue;
+      switch (insn->opcode) {
+        case Opcode::lis: {
+          uint8_t rt = insn->D.RT;
+          hi[rt] = static_cast<uint32_t>(static_cast<int16_t>(insn->D.d)) << 16;
+          known.set(rt);
+          break;
         }
-
-        // Register as function with DISCOVERED authority and hasXrefs=true
-        graph.addFunction(fullAddr, 4, FunctionAuthority::DISCOVERED, true);
-        existingFunctions.insert(fullAddr);
-        foundCount++;
-
-        REXCODEGEN_TRACE("functionPointerScan: found 0x{:08X} via lis/addi at 0x{:08X}", fullAddr,
-                         addr);
+        case Opcode::addi: {  // addi rT,rA,SIMM
+          uint8_t rt = insn->D.RT;
+          uint8_t ra = insn->D.RA;
+          if (ra != 0 && known.test(ra))
+            consider(hi[ra] + static_cast<int16_t>(insn->D.d), addr);
+          if (rt != ra || ra == 0)
+            known.reset(rt);
+          break;
+        }
+        case Opcode::ori: {  // ori rA,rS,UIMM: source in the RT/RS field
+          uint8_t rs = insn->D.RT;
+          uint8_t ra = insn->D.RA;
+          if (known.test(rs))
+            consider(hi[rs] | static_cast<uint16_t>(insn->D.d), addr);
+          if (ra != rs)
+            known.reset(ra);
+          break;
+        }
+        default:
+          break;
       }
-
-      // Also check ori rD, rA, IMM (alternative to addi for unsigned)
-      if (insn->opcode == rex::codegen::ppc::Opcode::ori) {
-        uint8_t ra = static_cast<uint8_t>(insn->D.RA);
-        if (!lisValid.test(ra))
-          continue;
-
-        uint32_t hi = lisValues[ra].first;
-        uint16_t lo = static_cast<uint16_t>(insn->D.d);
-        uint32_t fullAddr = hi | lo;  // Unsigned OR
-
-        // PPC instructions are 4-byte aligned
-        if (fullAddr & 0x3)
-          continue;
-
-        const CodeRegion* targetRegion = decoded.regionContaining(fullAddr);
-        if (!targetRegion)
-          continue;
-
-        if (existingFunctions.contains(fullAddr))
-          continue;
-
-        int32_t distance = static_cast<int32_t>(fullAddr) - static_cast<int32_t>(addr);
-        if (distance > -0x1000 && distance < 0x1000)
-          continue;
-
-        graph.addFunction(fullAddr, 4, FunctionAuthority::DISCOVERED, true);
-        existingFunctions.insert(fullAddr);
-        foundCount++;
-
-        REXCODEGEN_TRACE("functionPointerScan: found 0x{:08X} via lis/ori at 0x{:08X}", fullAddr,
-                         addr);
-      }
-
-      // Clear lis tracking if register is overwritten by other instruction
-      // (Simplified: we clear on any write to the register)
-      // This is conservative - could miss some patterns but avoids false positives
     }
   }
 
-  REXCODEGEN_TRACE("functionPointerScan: found {} new function pointer targets", foundCount);
+  REXCODEGEN_INFO("codePointerScan: {} new functions", found);
+  if (found > 0)
+    discoverUntilStable(ctx);
 }
 
 }  // anonymous namespace
+
+void pointerScans(CodegenContext& ctx) {
+  if (!ctx.hasDecoded())
+    return;
+  dataPointerScan(ctx);
+  if (REXCVAR_GET(code_pointer_scan))
+    codePointerScan(ctx);
+}
 
 /// Discover blocks for all pending functions (shared helper, declared in phase_helpers.h).
 size_t discoverPendingFunctions(CodegenContext& ctx,

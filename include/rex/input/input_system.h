@@ -44,6 +44,10 @@ class InputSystem : public system::IInputSystem {
 
   X_RESULT GetCapabilities(uint32_t user_index, uint32_t flags, X_INPUT_CAPABILITIES* out_caps);
   X_RESULT GetState(uint32_t user_index, X_INPUT_STATE* out_state);
+  /// The live pad, also while the guest is blocked (the in-game settings window reads it).
+  X_RESULT GetStateRaw(uint32_t user_index, X_INPUT_STATE* out_state);
+  /// While true the guest sees a neutral pad and no keystrokes (gh: settings window open).
+  static void SetGameInputBlocked(bool blocked);
   X_RESULT SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration);
   X_RESULT GetKeystroke(uint32_t user_index, uint32_t flags, X_INPUT_KEYSTROKE* out_keystroke);
 

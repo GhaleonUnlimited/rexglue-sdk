@@ -23,6 +23,8 @@ REXCVAR_DECLARE(uint32_t, progress_log_frequency);
 // Codegen/Analysis
 REXCVAR_DECLARE(uint32_t, max_discovery_iterations);
 REXCVAR_DECLARE(uint32_t, max_vtable_iterations);
+REXCVAR_DECLARE(bool, data_pointer_skip_interior);
+REXCVAR_DECLARE(bool, code_pointer_scan);
 REXCVAR_DECLARE(uint32_t, max_resolve_iterations);
 REXCVAR_DECLARE(uint32_t, max_eh_states);
 REXCVAR_DECLARE(uint32_t, max_eh_try_blocks);

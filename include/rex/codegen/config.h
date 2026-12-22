@@ -53,6 +53,11 @@ struct FunctionConfig {
   // from a local. Callers sync their localized copies across the call site.
   bool shareRegisters = false;
 
+  // The function never returns (e.g. _CxxThrowException). A `bl` to it ends
+  // the caller's block, so discovery doesn't run into the data or the next
+  // function that the compiler placed after the call.
+  bool noReturn = false;
+
   // Get effective size (prefers size over end)
   uint32_t getSize(uint32_t address) const {
     return size ? size : (end > address ? end - address : 0);
@@ -110,6 +115,7 @@ struct RecompilerConfig {
   // === Manual overrides ===
   std::unordered_map<uint32_t, FunctionConfig> functions;  ///< Function/chunk configuration
   std::unordered_map<uint32_t, JumpTable> switchTables;
+  std::unordered_set<uint32_t> noReturnFunctions;  ///< Derived from functions[].noReturn
   std::unordered_map<uint32_t, MidAsmHook> midAsmHooks;
   uint32_t longJmpAddress = 0;
   uint32_t setJmpAddress = 0;

@@ -38,4 +38,8 @@ inline std::unordered_set<uint32_t> buildKnownFunctions(const FunctionGraph& gra
 size_t discoverPendingFunctions(CodegenContext& ctx,
                                 const std::unordered_set<uint32_t>& knownFunctions);
 
+/// Find functions only reached through pointers: code addresses stored in
+/// data sections, and ones built with lis + addi/ori (cvar code_pointer_scan).
+void pointerScans(CodegenContext& ctx);
+
 }  // namespace rex::codegen

@@ -1815,7 +1815,8 @@ std::optional<JumpTable> detectJumpTable(DecodedBinary& decoded, uint32_t bctrAd
 BlockDiscoveryResult discoverBlocks(
     DecodedBinary& decoded, uint32_t entryPoint, const CodeRegion& containingRegion,
     const std::unordered_set<uint32_t>& knownFunctions, uint32_t pdataSize,
-    const std::unordered_map<uint32_t, JumpTable>* manualSwitchTables) {
+    const std::unordered_map<uint32_t, JumpTable>* manualSwitchTables,
+    const std::unordered_set<uint32_t>* noReturnFunctions) {
   BlockDiscoveryResult result;
   std::unordered_set<uint32_t> visited;
   std::unordered_set<uint32_t> blockStarts;
@@ -1894,8 +1895,14 @@ BlockDiscoveryResult discoverBlocks(
             if (!isInternalTarget(*target)) {
               result.externalCalls.push_back(*target);
             }
+
+            // A call that never returns ends the path like a blr
+            if (noReturnFunctions && noReturnFunctions->contains(*target)) {
+              block.size = addr - blockStart + 4;
+              break;
+            }
           }
-          // Calls don't terminate block, fall through
+          // Other calls don't terminate block, fall through
         } else if (isReturn(*insn)) {
           // blr - end of function path
           block.size = addr - blockStart + 4;

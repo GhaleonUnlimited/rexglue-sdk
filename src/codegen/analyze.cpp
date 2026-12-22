@@ -20,6 +20,7 @@
 #include <rex/logging.h>
 
 #include "codegen_logging.h"
+#include "phase_helpers.h"
 
 namespace rex::codegen {
 
@@ -53,6 +54,7 @@ Result<void> Analyze(CodegenContext& ctx, ProgressReporter* reporter) {
   if (!discoverResult) {
     return discoverResult;
   }
+  pointerScans(ctx);
 
   // 3.5. Function pointer scan: find lis/addi pairs loading code addresses
   // TODO(tomc): disabled for now, causes too many false positives
