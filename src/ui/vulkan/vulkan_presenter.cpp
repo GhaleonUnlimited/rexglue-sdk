@@ -42,13 +42,11 @@
 #if REX_PLATFORM_WIN32
 #include <rex/ui/surface_win.h>
 #endif
-<<<<<<< ours
 #if REX_PLATFORM_MAC
 #include <rex/ui/surface_mac.h>
-=======
+#endif
 #if REX_PLATFORM_PS5
 #include <rex/ui/surface_ps5.h>
->>>>>>> theirs
 #endif
 
 REXCVAR_DEFINE_BOOL(present_render_pass_clear, true, "UI/Presenter",
@@ -536,15 +534,14 @@ Surface::TypeFlags VulkanPresenter::GetSurfaceTypesSupportedByInstance(
     type_flags |= Surface::kTypeFlag_Win32Hwnd;
   }
 #endif
-<<<<<<< ours
 #if REX_PLATFORM_MAC
   if (instance_extensions.ext_EXT_metal_surface) {
     type_flags |= Surface::kTypeFlag_CAMetalLayer;
-=======
+  }
+#endif
 #if REX_PLATFORM_PS5
   if (instance_extensions.ext_KHR_display) {
     type_flags |= Surface::kTypeFlag_Ps5Display;
->>>>>>> theirs
   }
 #endif
   return type_flags;
@@ -947,7 +944,6 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
             instance, &surface_create_info, nullptr, &paint_context_.vulkan_surface);
       } break;
 #endif
-<<<<<<< ours
 #if REX_PLATFORM_MAC
       case Surface::kTypeIndex_CAMetalLayer: {
         auto& metal_surface = static_cast<const CAMetalLayerSurface&>(new_surface);
@@ -958,14 +954,14 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
         surface_create_info.pLayer = metal_surface.layer();
         vulkan_surface_create_result = ifn.vkCreateMetalSurfaceEXT(
             instance, &surface_create_info, nullptr, &paint_context_.vulkan_surface);
-=======
+      } break;
+#endif
 #if REX_PLATFORM_PS5
       case Surface::kTypeIndex_Ps5Display: {
         vulkan_surface_create_result = CreatePs5DisplaySurface(
             ifn.vkGetInstanceProcAddr, instance,
             vulkan_device_->physical_device(), new_surface_width,
             new_surface_height, &paint_context_.vulkan_surface);
->>>>>>> theirs
       } break;
 #endif
       default:

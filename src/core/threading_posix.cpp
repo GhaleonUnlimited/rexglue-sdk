@@ -24,20 +24,15 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC || REX_PLATFORM_PS5, "This 
 
 #include <pthread.h>
 #include <semaphore.h>
-<<<<<<< ours
-
-#if defined(__APPLE__)
-#include <cstdio>
-
-#include <fcntl.h>
-#endif
-=======
 #if REX_PLATFORM_LINUX
 #include <sys/eventfd.h>
->>>>>>> theirs
 #include <sys/syscall.h>
 #elif REX_PLATFORM_PS5
 #include <pthread_np.h>
+#elif defined(__APPLE__)
+#include <cstdio>
+
+#include <fcntl.h>
 #endif
 #include <sys/time.h>
 #include <sys/types.h>
@@ -184,13 +179,10 @@ void EnableAffinityConfiguration() {}
 // uint64_t ticks() { return mach_absolute_time(); }
 
 uint32_t current_thread_system_id() {
-<<<<<<< ours
 #if defined(__APPLE__)
   return static_cast<uint32_t>(pthread_mach_thread_np(pthread_self()));
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
   return static_cast<uint32_t>(pthread_getthreadid_np());
->>>>>>> theirs
 #else
   return static_cast<uint32_t>(syscall(SYS_gettid));
 #endif
@@ -849,16 +841,13 @@ class PosixCondition<Thread> : public PosixConditionBase {
     WaitStarted();
     std::unique_lock<std::mutex> lock(state_mutex_);
     if (state_ != State::kUninitialized && state_ != State::kFinished) {
-<<<<<<< ours
 #if defined(__APPLE__)
       // macOS pthread_setname_np() only names the calling thread.
       if (pthread_equal(thread_, pthread_self())) {
         pthread_setname_np(std::string(name).c_str());
       }
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
       pthread_set_name_np(thread_, std::string(name).c_str());
->>>>>>> theirs
 #else
       pthread_setname_np(thread_, std::string(name).c_str());
 #endif
@@ -879,9 +868,12 @@ class PosixCondition<Thread> : public PosixConditionBase {
   }
 #endif
 
-<<<<<<< ours
 #if defined(__APPLE__)
   uint32_t system_id() const { return static_cast<uint32_t>(pthread_mach_thread_np(thread_)); }
+#elif REX_PLATFORM_PS5
+  uint32_t system_id() const {
+    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thread_));
+  }
 #else
   uint32_t system_id() const { return static_cast<uint32_t>(thread_); }
 #endif
@@ -896,20 +888,9 @@ class PosixCondition<Thread> : public PosixConditionBase {
       return std::numeric_limits<uint64_t>::max();
     }
     return (uint64_t(1) << cpu_count) - 1;
-=======
-  uint32_t system_id() const {
-#if REX_PLATFORM_PS5
-    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thread_));
 #else
-    return static_cast<uint32_t>(thread_);
-#endif
-  }
-
-  uint64_t affinity_mask() {
-    WaitStarted();
 #if REX_PLATFORM_PS5
     cpuset_t cpu_set;
->>>>>>> theirs
 #else
     cpu_set_t cpu_set;
 #endif
@@ -934,15 +915,13 @@ class PosixCondition<Thread> : public PosixConditionBase {
 
   void set_affinity_mask(uint64_t mask) {
     WaitStarted();
-<<<<<<< ours
 #if defined(__APPLE__)
     // macOS doesn't expose Linux-style pthread affinity masks; keep this a
     // no-op so higher layers can build and run.
     (void)mask;
-=======
+#else
 #if REX_PLATFORM_PS5
     cpuset_t cpu_set;
->>>>>>> theirs
 #else
     cpu_set_t cpu_set;
 #endif
@@ -1659,13 +1638,10 @@ void Thread::Exit(int exit_code) {
 }
 
 void set_current_thread_name(const std::string_view name) {
-<<<<<<< ours
 #if defined(__APPLE__)
   pthread_setname_np(std::string(name).c_str());
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
   pthread_set_name_np(pthread_self(), std::string(name).c_str());
->>>>>>> theirs
 #else
   pthread_setname_np(pthread_self(), std::string(name).c_str());
 #endif

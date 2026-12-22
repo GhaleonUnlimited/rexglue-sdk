@@ -26,27 +26,13 @@ DynamicLibrary& DynamicLibrary::operator=(DynamicLibrary&& other) noexcept {
 
 bool DynamicLibrary::Load(const std::filesystem::path& path, SymbolResolution mode) {
   Close();
-<<<<<<< ours
+#if REX_PLATFORM_PS5
+  (void)path;
+  (void)mode;
+  return false;
+#else
   int flags = (mode == SymbolResolution::kImmediate) ? RTLD_NOW : RTLD_LAZY;
   handle_ = dlopen(path.c_str(), flags);
-=======
-#if REX_PLATFORM_PS5
-  (void)path;
-  return false;
-#else
-  handle_ = dlopen(path.c_str(), RTLD_LAZY);
-  return handle_ != nullptr;
-#endif
-}
-
-bool DynamicLibrary::LoadIfAlreadyLoaded(const std::filesystem::path& path) {
-  Close();
-#if REX_PLATFORM_PS5
-  (void)path;
-  return false;
-#else
-  handle_ = dlopen(path.c_str(), RTLD_LAZY | RTLD_NOLOAD);
->>>>>>> theirs
   return handle_ != nullptr;
 #endif
 }

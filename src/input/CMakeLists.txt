@@ -37,11 +37,7 @@ else()
     target_sources(rexinput PRIVATE sdl/sdl_input_driver.cpp)
 endif()
 
-<<<<<<< ours
-target_link_libraries(rexinput PUBLIC rexcore rexui SDL3::SDL3)
-=======
-target_link_libraries(rexinput PUBLIC rexcore)
+target_link_libraries(rexinput PUBLIC rexcore rexui)
 if(NOT (PS5 OR PROSPERO))
     target_link_libraries(rexinput PUBLIC SDL3::SDL3)
 endif()
->>>>>>> theirs

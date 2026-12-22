@@ -11,7 +11,6 @@
 
 #pragma once
 
-<<<<<<< ours
 // This file contains the main platform switches used by rex as well as any
 // fixups required to normalize the environment. Everything in here should be
 // largely portable.
@@ -33,6 +32,8 @@
 #define REX_PLATFORM_MAC 1
 #elif defined(WIN32) || defined(_WIN32)
 #define REX_PLATFORM_WIN32 1
+#elif defined(__PROSPERO__) || defined(__FreeBSD__)
+#define REX_PLATFORM_PS5 1
 #elif defined(__ANDROID__)
 #define REX_PLATFORM_ANDROID 1
 #define REX_PLATFORM_LINUX 1
@@ -50,6 +51,9 @@
 #endif
 #ifndef REX_PLATFORM_WIN32
 #define REX_PLATFORM_WIN32 0
+#endif
+#ifndef REX_PLATFORM_PS5
+#define REX_PLATFORM_PS5 0
 #endif
 #ifndef REX_PLATFORM_ANDROID
 #define REX_PLATFORM_ANDROID 0
@@ -148,14 +152,3 @@ inline constexpr char kPathSeparator = '/';
 #endif  // REX_PLATFORM_WIN32
 
 }  // namespace rex::platform
-=======
-#include <native/platform.h>
-
-#ifndef REX_PLATFORM_PS5
-#if defined(__PROSPERO__) || defined(__FreeBSD__)
-#define REX_PLATFORM_PS5 1
-#else
-#define REX_PLATFORM_PS5 0
-#endif
-#endif
->>>>>>> theirs

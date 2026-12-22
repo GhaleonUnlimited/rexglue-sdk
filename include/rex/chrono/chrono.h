@@ -116,8 +116,9 @@ using XSystemClock = detail::NtSystemClock<detail::Domain::Guest>;
 
 namespace std::chrono {
 
-#ifdef __APPLE__
-// Apple libc++ does not expose clock_time_conversion or clock_cast.
+#if defined(__APPLE__) || REX_PLATFORM_PS5
+// Apple libc++ and the open PS5 payload SDK's libc++ do not expose
+// clock_time_conversion or clock_cast.
 template <class, class>
 struct clock_time_conversion {};
 

@@ -97,26 +97,6 @@ struct arg_count_t {
 };
 
 //=============================================================================
-<<<<<<< ours
-=======
-// Physical Heap Offset (Windows Granularity Workaround)
-//=============================================================================
-// On Windows, allocation granularity is 64KB, so the 0x1000 file offset for
-// the 0xE0 physical heap gets masked away. We compensate by adding 0x1000
-// to host addresses when the guest address is >= 0xE0000000.
-
-namespace detail {
-constexpr uint32_t PhysicalHostOffset([[maybe_unused]] uint32_t guest_addr) noexcept {
-#if REX_PLATFORM_WIN32 || REX_PLATFORM_PS5
-  return (guest_addr >= 0xE0000000u) ? 0x1000u : 0u;
-#else
-  return 0u;  // Linux has 4KB granularity, file offset works directly
-#endif
-}
-}  // namespace detail
-
-//=============================================================================
->>>>>>> theirs
 // Argument Translator
 //=============================================================================
 

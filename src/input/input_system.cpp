@@ -22,14 +22,11 @@
 #include <rex/platform.h>
 #if !REX_PLATFORM_PS5
 #include <rex/input/sdl/sdl_input_driver.h>
-<<<<<<< ours
-#include <rex/input/state_merge.h>
-=======
 #endif
 #if REX_PLATFORM_WIN32
->>>>>>> theirs
 #include <rex/input/xinput/xinput_input_driver.h>
 #endif
+#include <rex/input/state_merge.h>
 #include <rex/logging.h>
 
 REXCVAR_DEFINE_STRING(input_backend, "sdl", "Input", "Input backend: sdl, xinput")

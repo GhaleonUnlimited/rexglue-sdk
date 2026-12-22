@@ -16,6 +16,12 @@
 
 #if REX_PLATFORM_MAC
 struct RENDERDOC_API_1_0_0;
+#elif REX_PLATFORM_PS5 && !defined(__linux__)
+// renderdoc_app.h picks its struct layout off __linux__; the PS5 payload SDK
+// doesn't define it, so fake it for this header only.
+#define __linux__ 1
+#include <renderdoc_app.h>
+#undef __linux__
 #else
 #include <renderdoc_app.h>
 #endif

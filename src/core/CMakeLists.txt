@@ -100,13 +100,10 @@ target_include_directories(rexcore PRIVATE
     ${PROJECT_SOURCE_DIR}/thirdparty/cli11/include
 )
 
-<<<<<<< ours
 if(APPLE)
     target_link_libraries(rexcore PRIVATE pthread)
-=======
-if(PS5 OR PROSPERO)
+elseif(PS5 OR PROSPERO)
     # libc and libkernel provide the POSIX subset used by the title.
->>>>>>> theirs
 elseif(UNIX)
     target_link_libraries(rexcore PRIVATE pthread rt dl)
 endif()

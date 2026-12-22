@@ -39,11 +39,7 @@ namespace rex::memory::detail {
 ///   - macOS x86_64:    4KB granularity  -> no offset
 ///   - Linux (any):     4KB granularity  -> no offset (mmap handles it natively)
 constexpr u32 PhysicalHostOffset([[maybe_unused]] u32 guest_addr) noexcept {
-<<<<<<< ours
-#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && defined(__aarch64__))
-=======
-#if REX_PLATFORM_WIN32 || REX_PLATFORM_PS5
->>>>>>> theirs
+#if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && defined(__aarch64__)) || REX_PLATFORM_PS5
   return (guest_addr >= 0xE0000000u) ? 0x1000u : 0u;
 #else
   return 0u;
@@ -562,13 +558,10 @@ class Memory {
   bool HasAnyFunctionTable() const;
 
  private:
-<<<<<<< ours
 #if REX_PLATFORM_MAC
   int MapViewsMac();
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
   int MapViewsPs5();
->>>>>>> theirs
 #endif
   int MapViews(uint8_t* mapping_base);
   void UnmapViews();

@@ -2,7 +2,7 @@
 
 #include <functional>
 
-#include <native/platform.h>
+#include <rex/platform.h>
 
 // The libc++ shipped with the open PS5 payload SDK does not expose C++23's
 // move_only_function yet. ReXGlue's callbacks used by this port are copyable,

@@ -150,7 +150,6 @@ bool Memory::Initialize() {
     return false;
   }
 
-<<<<<<< ours
 #if REX_PLATFORM_MAC
   // On macOS, reserve a contiguous host range first, then carve guest views
   // into it with MAP_SHARED|MAP_FIXED so all views share the same backing fd.
@@ -160,13 +159,11 @@ bool Memory::Initialize() {
     return false;
   }
   mapping_base_ = views_.all_views[0];
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
   if (MapViewsPs5()) {
     REXSYS_ERROR("Unable to map the PS5 guest address space.");
     return false;
   }
->>>>>>> theirs
 #else
   // Attempt to create our views. This may fail at the first address
   // we pick, so try a few times.
@@ -334,7 +331,7 @@ static const struct {
         0x0000000100000000ull,
     },
 };
-<<<<<<< ours
+
 #if REX_PLATFORM_MAC
 int Memory::MapViewsMac() {
   assert_true(rex::countof(map_info) == rex::countof(views_.all_views));
@@ -380,7 +377,6 @@ int Memory::MapViewsMac() {
   return 0;
 }
 #endif  // REX_PLATFORM_MAC
-=======
 
 #if REX_PLATFORM_PS5
 int Memory::MapViewsPs5() {
@@ -441,7 +437,6 @@ int Memory::MapViewsPs5() {
   return 0;
 }
 #endif
->>>>>>> theirs
 
 int Memory::MapViews(uint8_t* mapping_base) {
   assert_true(rex::countof(map_info) == rex::countof(views_.all_views));

@@ -35,21 +35,15 @@
 #include <rex/platform.h>
 #include <rex/string.h>
 
-<<<<<<< ours
-// macOS off_t is 64-bit with no *64 large-file variants; Linux keeps the
-// explicit *64 forms for legacy 32-bit off_t distributions.
-#if defined(__APPLE__)
+// macOS and the PS5 payload SDK's off_t are both 64-bit with no *64
+// large-file variants; Linux keeps the explicit *64 forms for legacy 32-bit
+// off_t distributions.
+#if defined(__APPLE__) || REX_PLATFORM_PS5
 #define rex_mmap64 mmap
 #define rex_ftruncate64 ftruncate
 #else
 #define rex_mmap64 mmap64
 #define rex_ftruncate64 ftruncate64
-=======
-#if REX_PLATFORM_PS5
-#define rex_mmap64 mmap
-#else
-#define rex_mmap64 mmap64
->>>>>>> theirs
 #endif
 
 #if REX_PLATFORM_ANDROID
@@ -81,11 +75,6 @@ int32_t sceKernelMunmap(void*, size_t) __attribute__((weak));
 namespace rex {
 namespace memory {
 
-<<<<<<< ours
-// Convert a filesystem path to a valid shm_open name (must start with /, no other slashes).
-// macOS enforces a 31-character total limit, so long names are folded from the full path rather
-// than only the filename. This keeps equal filenames in different directories distinct.
-=======
 #if REX_PLATFORM_PS5
 namespace {
 constexpr FileMappingHandle kDirectMemoryHandle = 0x44495243;
@@ -104,8 +93,9 @@ bool DirectMemoryAvailable() {
 }  // namespace
 #endif
 
-// Convert filesystem path to valid shm_open name (must start with /, no other slashes)
->>>>>>> theirs
+// Convert a filesystem path to a valid shm_open name (must start with /, no other slashes).
+// macOS enforces a 31-character total limit, so long names are folded from the full path rather
+// than only the filename. This keeps equal filenames in different directories distinct.
 static std::string MakeShmName(const std::filesystem::path& path) {
   std::string name = path.string();
   for (char& c : name) {
@@ -301,11 +291,10 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
       break;
   }
 
-<<<<<<< ours
-    // On macOS, MAP_FIXED_NOREPLACE is unavailable. kCommit on a pre-reserved
-    // range uses mprotect to avoid clobbering the existing reservation. Do not
-    // widen sub-host-page requests here - higher-level guest heaps must reconcile
-    // all guest permissions sharing a host page first.
+  // On macOS, MAP_FIXED_NOREPLACE is unavailable. kCommit on a pre-reserved
+  // range uses mprotect to avoid clobbering the existing reservation. Do not
+  // widen sub-host-page requests here - higher-level guest heaps must reconcile
+  // all guest permissions sharing a host page first.
 #if REX_PLATFORM_MAC
   if (base_address != nullptr && allocation_type == AllocationType::kCommit) {
     const size_t host_page = page_size();
@@ -318,19 +307,7 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
     }
     return nullptr;
   }
-#endif
-
-  int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#if REX_PLATFORM_MAC
-  if (access == PageAccess::kExecuteReadWrite || access == PageAccess::kExecuteReadOnly) {
-    flags |= MAP_JIT;
-  }
-  if (base_address) {
-    flags |= MAP_FIXED;
-  }
-#elif defined(MAP_FIXED_NOREPLACE)
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
   // Every fixed address the runtime passes here lies inside the guest views
   // that Memory::MapViewsPs5 has already mapped read/write from the shared
   // backing (shared object or direct memory). Committing part of those views
@@ -371,10 +348,15 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
   }
 #endif
 
-  // Build flags - always use MAP_FIXED_NOREPLACE for fixed addresses
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#if defined(MAP_FIXED_NOREPLACE) && !REX_PLATFORM_PS5
->>>>>>> theirs
+#if REX_PLATFORM_MAC
+  if (access == PageAccess::kExecuteReadWrite || access == PageAccess::kExecuteReadOnly) {
+    flags |= MAP_JIT;
+  }
+  if (base_address) {
+    flags |= MAP_FIXED;
+  }
+#elif defined(MAP_FIXED_NOREPLACE) && !REX_PLATFORM_PS5
   if (base_address) {
     flags |= MAP_FIXED_NOREPLACE;
   }
@@ -622,12 +604,8 @@ void CloseFileMappingHandle(FileMappingHandle handle, const std::filesystem::pat
   }
 #endif
   close(static_cast<int>(handle));
-<<<<<<< ours
-#if !REX_PLATFORM_ANDROID
-=======
 #if !REX_PLATFORM_ANDROID && !REX_PLATFORM_PS5
   // Already unlinked at creation; harmless if it is somehow still named.
->>>>>>> theirs
   auto full_path = MakeShmName(path);
   shm_unlink(full_path.c_str());
 #endif
@@ -651,10 +629,6 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
   }
 
   uint32_t prot = ToPosixProtectFlags(access);
-<<<<<<< ours
-  void* result = rex_mmap64(base_address, length, prot, flags, static_cast<int>(handle),
-                            static_cast<off_t>(file_offset));
-=======
 #if REX_PLATFORM_PS5
   if (handle == kDirectMemoryHandle) {
     if (g_direct_start < 0 || file_offset + length > g_direct_length) {
@@ -672,8 +646,7 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
   }
 #endif
   void* result = rex_mmap64(base_address, length, prot, flags, static_cast<int>(handle),
-                        static_cast<off_t>(file_offset));
->>>>>>> theirs
+                            static_cast<off_t>(file_offset));
   if (result == MAP_FAILED) {
     return nullptr;
   }

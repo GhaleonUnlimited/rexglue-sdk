@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
@@ -704,6 +705,17 @@ void CommandProcessor::ExecutePacket(uint32_t ptr, uint32_t count) {
 bool CommandProcessor::ExecutePacket(memory::RingBuffer* reader) {
   const uint32_t packet = reader->ReadAndSwap<uint32_t>();
   const uint32_t packet_type = packet >> 30;
+  static std::atomic<uint32_t> diagnostic_packet_count{0};
+  const uint32_t diagnostic_packet =
+      diagnostic_packet_count.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (diagnostic_packet <= 64) {
+    const uint32_t opcode = packet_type == 3 ? (packet >> 8) & 0x7F : 0;
+    const uint32_t count = packet_type == 3 ? ((packet >> 16) & 0x3FFF) + 1 : 0;
+    REXGPU_INFO(
+        "[AC6-PACKET] {} header={:08X} type={} opcode={:02X} count={} offset={}",
+        diagnostic_packet, packet, packet_type, opcode, count,
+        reader->read_offset() - sizeof(uint32_t));
+  }
   if (packet == 0) {
     return true;
   }
@@ -1154,6 +1166,13 @@ bool CommandProcessor::ExecutePacketType3_MEM_WRITE(memory::RingBuffer* reader, 
     auto endianness = static_cast<xenos::Endian>(write_addr & 0x3);
     auto addr = write_addr & ~0x3;
     write_data = GpuSwap(write_data, endianness);
+    static std::atomic<uint32_t> diagnostic_mem_write_count{0};
+    const uint32_t diagnostic_mem_write =
+        diagnostic_mem_write_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (diagnostic_mem_write <= 32) {
+      REXGPU_INFO("[AC6-PACKET] mem-write {}: addr={:08X} value={:08X} endian={}",
+                  diagnostic_mem_write, addr, write_data, uint32_t(endianness));
+    }
     memory::store(memory_->TranslatePhysical(addr), write_data);
     write_addr += 4;
   }
@@ -1215,6 +1234,13 @@ bool CommandProcessor::ExecutePacketType3_COND_WRITE(memory::RingBuffer* reader,
       auto endianness = static_cast<xenos::Endian>(write_reg_addr & 0x3);
       write_reg_addr &= ~0x3;
       write_data = GpuSwap(write_data, endianness);
+      static std::atomic<uint32_t> diagnostic_cond_write_count{0};
+      const uint32_t diagnostic_cond_write =
+          diagnostic_cond_write_count.fetch_add(1, std::memory_order_relaxed) + 1;
+      if (diagnostic_cond_write <= 16) {
+        REXGPU_INFO("[AC6-PACKET] cond-write {}: addr={:08X} value={:08X}",
+                    diagnostic_cond_write, write_reg_addr, write_data);
+      }
       memory::store(memory_->TranslatePhysical(write_reg_addr), write_data);
     } else {
       // Register.
@@ -1260,6 +1286,13 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_SHD(memory::RingBuffer* re
   auto endianness = static_cast<xenos::Endian>(address & 0x3);
   address &= ~0x3;
   data_value = GpuSwap(data_value, endianness);
+  static std::atomic<uint32_t> diagnostic_event_write_count{0};
+  const uint32_t diagnostic_event_write =
+      diagnostic_event_write_count.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (diagnostic_event_write <= 32) {
+    REXGPU_INFO("[AC6-PACKET] event-write {}: addr={:08X} value={:08X} initiator={:08X}",
+                diagnostic_event_write, address, data_value, initiator);
+  }
   memory::store(memory_->TranslatePhysical(address), data_value);
   return true;
 }

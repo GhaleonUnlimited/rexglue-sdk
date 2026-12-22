@@ -53,7 +53,6 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   Functions& ifn = vulkan_instance->functions_;
 
   bool functions_loaded = true;
-<<<<<<< ours
   bool loader_loaded = false;
 #if REX_PLATFORM_MAC
   const MacOSVulkanRuntimePaths macos_runtime_paths = DetectMacOSVulkanRuntimePaths();
@@ -84,22 +83,19 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
     }
     return nullptr;
   }
-#else
-  loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
-  if (!loader_loaded) {
-=======
-#if REX_PLATFORM_PS5
+#elif REX_PLATFORM_PS5
   functions_loaded = &::vk_icdGetInstanceProcAddr != nullptr;
   ifn.vkGetInstanceProcAddr = &::vk_icdGetInstanceProcAddr;
   ifn.vkDestroyInstance = nullptr;
 #else
-  if (!vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader)) {
->>>>>>> theirs
+  loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
+  if (!loader_loaded) {
     REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
     return nullptr;
   }
 #endif
 
+#if !REX_PLATFORM_PS5
 #define XE_VULKAN_LOAD_LOADER_FUNCTION(name) \
   functions_loaded &= (ifn.name = vulkan_instance->loader_.GetSymbol<PFN_##name>(#name)) != nullptr;
   XE_VULKAN_LOAD_LOADER_FUNCTION(vkGetInstanceProcAddr);
