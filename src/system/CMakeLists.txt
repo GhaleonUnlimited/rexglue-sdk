@@ -83,12 +83,16 @@ target_link_libraries(rexruntime
         fmt::fmt
         spdlog::spdlog
         tomlplusplus
-        SDL3::SDL3
     PRIVATE
         aes128
         mspack
         xxHash::xxhash
 )
+
+if(NOT (PS5 OR PROSPERO))
+    # The PS5 title has no SDL3; native pad/audio/window come from its own layer.
+    target_link_libraries(rexruntime PUBLIC SDL3::SDL3)
+endif()
 
 if(REXGLUE_ENABLE_TRACY)
     # TARGET_NAME is what tells install(EXPORT) this text is a target to

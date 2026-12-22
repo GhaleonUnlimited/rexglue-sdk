@@ -41,9 +41,9 @@ class Ps5AudioDriver : public AudioDriver {
   std::thread worker_;
   std::atomic<bool> shutting_down_{true};
 
-  static const uint32_t frame_channels_ = 6;
-  static const uint32_t channel_samples_ = 256;
-  static const uint32_t frame_samples_ = frame_channels_ * channel_samples_;
+  static constexpr uint32_t frame_channels_ = 6;
+  static constexpr uint32_t channel_samples_ = 256;
+  static constexpr uint32_t frame_samples_ = frame_channels_ * channel_samples_;
   std::queue<float*> frames_queued_ = {};
   std::stack<float*> frames_unused_ = {};
   std::mutex frames_mutex_ = {};
