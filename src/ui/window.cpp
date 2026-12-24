@@ -14,6 +14,7 @@
 
 #include <rex/assert.h>
 #include <rex/cvar.h>
+#include <atomic>
 #include <rex/logging.h>
 #include <rex/ui/imgui_drawer.h>
 #include <rex/ui/presenter.h>
@@ -618,17 +619,25 @@ void Window::OnRestored(WindowDestructionReceiver& destruction_receiver) {
 }
 
 void Window::OnPaint(bool force_paint) {
-  if (is_painting_) {
+  // PS5: paint requests can arrive re-entrantly or from another thread while a
+  // paint is running. Drop the overlapping request, but also clear the
+  // presenter's "paint pending" flag, otherwise every later request would be
+  // treated as already pending and no frame would ever be painted again.
+  static std::atomic<bool> gh_painting{false};
+  if (gh_painting.exchange(true)) {
+    if (presenter_) {
+      presenter_->ClearUIThreadPaintRequested();
+    }
     return;
   }
-  is_painting_ = true;
   if (presenter_surface_) {
     presenter_->PaintFromUIThread(force_paint);
   }
-  is_painting_ = false;
+  gh_painting.store(false);
 }
 
 void Window::OnFileDrop(FileDropEvent& e, WindowDestructionReceiver& destruction_receiver) {
+
   SendEventToListeners([&e](auto listener) { listener->OnFileDrop(e); }, destruction_receiver);
   if (destruction_receiver.IsWindowDestroyed()) {
     return;

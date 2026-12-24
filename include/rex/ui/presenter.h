@@ -345,6 +345,7 @@ class Presenter {
   // should preferably have a black background before a Presenter is attached to
   // them too.
   void PaintFromUIThread(bool force_paint = false);
+  void ClearUIThreadPaintRequested() { ui_thread_paint_requested_.store(false, std::memory_order_relaxed); }
 
   // Pass 0 as width or height to disable guest output until the next refresh
   // with an actual size. The display aspect ratio may be specified like 16:9 or

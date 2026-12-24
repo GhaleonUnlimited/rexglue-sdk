@@ -34,6 +34,8 @@ REXCVAR_DEFINE_STRING(update_data_root, "", "Runtime", "Override update data pat
 REXCVAR_DEFINE_STRING(cache_root, "", "Runtime", "Override shader cache path");
 REXCVAR_DEFINE_STRING(metadata_root, "", "Runtime", "Override metadata path");
 
+extern "C" __attribute__((weak)) void gh_patch_image(uint8_t* membase);
+
 namespace rex {
 
 // Static instance for global access
@@ -386,6 +388,10 @@ system::object_ref<system::XThread> Runtime::PrepareModuleLaunch() {
   }
 
   REXSYS_DEBUG("  Module prepared on thread '{}'", thread->name());
+  // PS5 title hook: the image is loaded and the main thread has not run yet.
+  if (gh_patch_image != nullptr && memory_) {
+    gh_patch_image(memory_->virtual_membase());
+  }
   return thread;
 }
 

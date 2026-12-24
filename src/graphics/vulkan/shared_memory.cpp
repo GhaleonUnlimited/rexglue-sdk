@@ -23,6 +23,8 @@
 #include <rex/math.h>
 #include <rex/ui/vulkan/util.h>
 
+extern "C" __attribute__((weak)) void gh_patch_upload(uint32_t guest_phys, uint8_t* data, size_t length);
+
 REXCVAR_DEFINE_BOOL(vulkan_sparse_shared_memory, true, "GPU/Vulkan",
                     "Use sparse shared memory on Vulkan")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
@@ -304,6 +306,11 @@ bool VulkanSharedMemory::UploadRanges(
       std::memcpy(upload_buffer_mapping,
                   memory().TranslatePhysical(upload_range_start << page_size_log2()),
                   upload_buffer_size);
+      // Optional per-title hook (PS5): lets the host patch guest data (button icons) as it is uploaded.
+      if (gh_patch_upload != nullptr) {
+        gh_patch_upload(uint32_t(upload_range_start << page_size_log2()), upload_buffer_mapping,
+                        size_t(upload_buffer_size));
+      }
       if (upload_buffer_previous != upload_buffer && !upload_regions_.empty()) {
         assert_true(upload_buffer_previous != VK_NULL_HANDLE);
         command_buffer.CmdVkCopyBuffer(upload_buffer_previous, buffer_,

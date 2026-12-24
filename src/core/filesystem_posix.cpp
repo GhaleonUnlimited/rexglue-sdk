@@ -106,10 +106,19 @@ std::filesystem::path GetExecutablePath() {
 }
 
 std::filesystem::path GetExecutableFolder() {
+#if REX_PLATFORM_PS5
+  // /app0 is read-only and its parent is the filesystem root: the config file and the logs go
+  // to a writable per-title folder instead.
+  return std::filesystem::path("/data/gh");
+#endif
   return GetExecutablePath().parent_path();
 }
 
 std::filesystem::path GetUserFolder() {
+#if REX_PLATFORM_PS5
+  // The PS5 title has no passwd entry and no HOME: keep per-user data next to the game files.
+  return std::filesystem::path("/data/gh");
+#endif
   // get preferred data home
   if (auto xdg = rex::platform::env::get("XDG_DATA_HOME")) {
     return std::filesystem::path(*xdg);
@@ -126,6 +135,9 @@ std::filesystem::path GetUserFolder() {
   char buf[4096];  // could potentionally lower this
   getpwuid_r(getuid(), &pw1, buf, sizeof(buf), &pw);
   assert(&pw1 == pw);  // sanity check
+  if (!pw || !pw->pw_dir) {
+    return std::filesystem::path("/tmp");
+  }
   return std::filesystem::path(pw->pw_dir) / ".local" / "share";
 }
 

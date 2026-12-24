@@ -294,7 +294,13 @@ u32 XamShowMessageBoxUI_entry(u32 user_index, mapped_wstring title_ptr, mapped_w
   }
 
   X_RESULT result;
+#if REX_PLATFORM_PS5
+  // No pointer or keyboard on the console: the ImGui box cannot be answered with the pad.
+  // Take the default (focused) button, as headless mode does.
+  if (true) {
+#else
   if (REXCVAR_GET(headless)) {
+#endif
     // Auto-pick the focused button.
     auto run = [result_ptr, active_button]() -> X_RESULT {
       *result_ptr = static_cast<uint32_t>(active_button);

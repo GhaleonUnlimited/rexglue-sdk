@@ -72,6 +72,8 @@ uint64_t Ps5FaultCount() {
   return g_ps5_fault_count.load(std::memory_order_relaxed);
 }
 
+extern "C" void gh_unhandled_fault_report(int, siginfo_t*, void*) __attribute__((weak));
+
 namespace {
 
 void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info, void* signal_context) {
@@ -147,8 +149,11 @@ void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info, void* s
     return;
   }
 
-  // Nobody claimed it: put the original disposition back and return, so the
-  // fault repeats and terminates the process the usual way.
+  // Nobody claimed it: let the title report the fault first (weak hook), then put the original
+  // disposition back and return, so the fault repeats and terminates the process.
+  if (gh_unhandled_fault_report) {
+    gh_unhandled_fault_report(signal_number, signal_info, signal_context);
+  }
   const struct sigaction* original = signal_number == SIGILL   ? &original_sigill_handler_
                                      : signal_number == SIGBUS ? &original_sigbus_handler_
                                                                : &original_sigsegv_handler_;

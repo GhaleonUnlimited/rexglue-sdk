@@ -24,13 +24,15 @@
 REXCVAR_DEFINE_BOOL(audio_mute, false, "Audio", "Mute audio output");
 
 extern "C" {
-int sceUserServiceInitialize(const void*) __attribute__((weak));
-int sceUserServiceGetInitialUser(int*) __attribute__((weak));
-int sceAudioOutInit(void) __attribute__((weak));
+// Optional: the title's platform layer can silence the game's own audio (e.g. while a movie plays).
+extern volatile int gh_mute_game_audio __attribute__((weak));
+int sceUserServiceInitialize(const void*);
+int sceUserServiceGetInitialUser(int*);
+int sceAudioOutInit(void);
 int sceAudioOutOpen(int user_id, int type, int index, uint32_t length, uint32_t frequency,
-                    uint32_t format) __attribute__((weak));
-int sceAudioOutOutput(int handle, const void* data) __attribute__((weak));
-int sceAudioOutClose(int handle) __attribute__((weak));
+                    uint32_t format);
+int sceAudioOutOutput(int handle, const void* data);
+int sceAudioOutClose(int handle);
 }
 
 namespace rex::audio::ps5 {
@@ -98,16 +100,19 @@ void Ps5AudioDriver::WorkerMain() {
   std::array<float, channel_samples_ * 2> output{};
   while (!shutting_down_.load(std::memory_order_acquire)) {
     float* buffer = nullptr;
+    // While the title's movie plays, stop consuming the game's audio: its audio thread then stalls on the
+    // semaphore, so the game's music is paused rather than skipped past.
+    const bool hold_game_audio = (&gh_mute_game_audio && gh_mute_game_audio);
     {
       std::unique_lock<std::mutex> guard(frames_mutex_);
-      if (!frames_queued_.empty()) {
+      if (!hold_game_audio && !frames_queued_.empty()) {
         buffer = frames_queued_.front();
         frames_queued_.pop();
       }
     }
 
     if (buffer) {
-      if (REXCVAR_GET(audio_mute)) {
+      if (REXCVAR_GET(audio_mute) || (&gh_mute_game_audio && gh_mute_game_audio)) {
         output.fill(0.0f);
       } else {
         const StereoFold fold = GetStereoFold();
