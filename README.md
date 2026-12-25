@@ -1,3 +1,6 @@
+> [!NOTE]
+> **PlayStation 5 fork.** This branch adds a PS5 platform layer to ReXGlue for the Guardian Heroes PS5 port: https://github.com/GhaleonUnlimited/guardian-heroes-ps5-recomp-public . It is based on ReXGlue v0.10.0 and is not affiliated with the ReXGlue project. FFmpeg needs a small PS5 config: run `thirdparty/ffmpeg-ps5/apply.sh` once. No game data is included.
+
 > [!CAUTION]
 > This project is in early development. Expect things to not work quite right and there to be significant changes and breaking public API updates as development progresses. Contributions and feedback are welcome, but please be aware that the codebase is still evolving rapidly.
 
