@@ -214,6 +214,11 @@ namespace shaders {
 #include "../shaders/vulkan_spirv/guest_output_triangle_strip_rect_vs.h"
 }  // namespace shaders
 
+// Composite-video strength in percent (0 = off). Set by the title layer.
+extern "C" {
+volatile int rex_composite_strength_pct = 0;
+}
+
 VulkanPresenter::PaintContext::Submission::~Submission() {
   const VulkanDevice::Functions& dfn = vulkan_device_->functions();
   const VkDevice device = vulkan_device_->device();
@@ -2149,7 +2154,10 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
 
           uint32_t effect_constants_size = 0;
           union {
-            BilinearConstants bilinear;
+            struct {
+              BilinearConstants base;
+              float composite_strength;
+            } bilinear;
 #if defined(REX_HAS_FIDELITYFX_SDK)
             CasSharpenConstants cas_sharpen;
             CasResampleConstants cas_resample;
@@ -2160,7 +2168,9 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
           switch (guest_output_paint_pipeline_layout_index) {
             case kGuestOutputPaintPipelineLayoutIndexBilinear: {
               effect_constants_size = sizeof(effect_constants.bilinear);
-              effect_constants.bilinear.Initialize(guest_output_flow, i);
+              effect_constants.bilinear.base.Initialize(guest_output_flow, i);
+              effect_constants.bilinear.composite_strength =
+                  float(rex_composite_strength_pct) * 0.01f;
             } break;
 #if defined(REX_HAS_FIDELITYFX_SDK)
             case kGuestOutputPaintPipelineLayoutIndexCasSharpen: {
@@ -2461,7 +2471,7 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
   for (size_t i = 0; i < size_t(kGuestOutputPaintPipelineLayoutCount); ++i) {
     switch (GuestOutputPaintPipelineLayoutIndex(i)) {
       case kGuestOutputPaintPipelineLayoutIndexBilinear:
-        guest_output_paint_push_constant_range_ffx.size = sizeof(BilinearConstants);
+        guest_output_paint_push_constant_range_ffx.size = sizeof(BilinearConstants) + sizeof(float);
         break;
 #if defined(REX_HAS_FIDELITYFX_SDK)
       case kGuestOutputPaintPipelineLayoutIndexCasSharpen:
